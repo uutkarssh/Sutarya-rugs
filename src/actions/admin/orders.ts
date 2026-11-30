@@ -135,9 +135,9 @@ export async function markCodPaid(payload: unknown): Promise<ActionResult> {
     });
     await tx.create(T.payments, crypto.randomUUID().replace(/-/g, ""), {
       orderId: order.id,
-      razorpayOrderId: null,
-      razorpayPaymentId: null,
-      signature: null,
+      famOrderId: null,
+      utr: null,
+      senderName: null,
       amountPaise: order.totalPaise,
       status: "CAPTURED",
       rawPayload: jsonText({ source: "admin_cod_collected", method: "COD" }),

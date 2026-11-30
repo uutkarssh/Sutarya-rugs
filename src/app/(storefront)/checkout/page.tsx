@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { CheckoutForm } from "@/components/storefront/checkout-form";
 import { getSessionUser } from "@/lib/auth/session";
 import { getStoreSettings } from "@/lib/settings";
+import { isFamGatewayConfigured } from "@/lib/env";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -22,7 +23,7 @@ export default async function CheckoutPage() {
         <CheckoutForm
           prefill={user ? { email: user.email, name: user.name ?? "", phone: user.phone ?? "" } : null}
           codEnabled={settings.cod.enabled}
-          razorpayKeyId={process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? null}
+          onlineEnabled={isFamGatewayConfigured()}
         />
       </div>
     </div>

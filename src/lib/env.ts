@@ -3,7 +3,8 @@
  *
  * Required variables throw a clear, actionable error the moment they are
  * used without being set — never a cryptic crash deep in a stack trace.
- * Optional integrations (Razorpay, Resend) degrade gracefully instead.
+ * Optional integrations (FamGateway, Resend) degrade gracefully instead:
+ * without FAMGATEWAY_API_KEY the storefront falls back to Cash on Delivery.
  *
  * Appwrite config lives in src/lib/appwrite/client.ts (server-only).
  */
@@ -16,12 +17,16 @@ function missing(names: string[]): Error {
   );
 }
 
-/** Razorpay server credentials or a clear failure. */
-export function requireRazorpayCredentials(): { keyId: string; keySecret: string } {
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret) throw missing(["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"]);
-  return { keyId, keySecret };
+/** FamGateway API key or a clear failure (server-to-server, server-only). */
+export function requireFamGatewayApiKey(): string {
+  const apiKey = process.env.FAMGATEWAY_API_KEY;
+  if (!apiKey) throw missing(["FAMGATEWAY_API_KEY"]);
+  return apiKey;
+}
+
+/** True when online UPI payments are configured (checkout page toggle). */
+export function isFamGatewayConfigured(): boolean {
+  return Boolean(process.env.FAMGATEWAY_API_KEY);
 }
 
 /** Resend is optional: null when not configured (emails are skipped + logged). */
@@ -30,11 +35,4 @@ export function getResendConfig(): { apiKey: string; from: string } | null {
   const from = process.env.RESEND_FROM_EMAIL;
   if (!apiKey || !from) return null;
   return { apiKey, from };
-}
-
-/** Razorpay webhook secret or a clear failure (webhook route only). */
-export function requireRazorpayWebhookSecret(): string {
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  if (!secret) throw missing(["RAZORPAY_WEBHOOK_SECRET"]);
-  return secret;
 }

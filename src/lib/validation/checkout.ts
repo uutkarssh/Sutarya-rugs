@@ -16,23 +16,34 @@ export const checkoutSchema = z
     phone: indianPhoneSchema,
     address: addressSchema.omit({ isDefault: true }),
     couponCode: z.string().trim().max(40).optional().or(z.literal("")),
-    paymentMethod: z.enum(["RAZORPAY", "COD"]),
+    paymentMethod: z.enum(["UPI", "COD"]),
     notes: z.string().trim().max(500).optional().or(z.literal("")),
   })
   .strict();
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
+/**
+ * UPI verification: the client only ever sends identifiers — the amount and
+ * the paid status come from FamGateway server-to-server, never the client.
+ */
 export const verifyPaymentSchema = z
   .object({
     orderNumber: z.string().trim().regex(/^SR-\d{4}-\d{6}$/, "Invalid order number"),
-    razorpayOrderId: z.string().trim().min(6).max(64),
-    razorpayPaymentId: z.string().trim().min(6).max(64),
-    signature: z.string().trim().min(16).max(256),
+    famOrderId: z.string().trim().regex(/^fg_[A-Za-z0-9]{4,32}$/, "Invalid payment session"),
   })
   .strict();
 
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentSchema>;
+
+/** Retry: create a fresh FamGateway session for an unpaid UPI order. */
+export const retryPaymentSchema = z
+  .object({
+    orderNumber: z.string().trim().regex(/^SR-\d{4}-\d{6}$/, "Invalid order number"),
+  })
+  .strict();
+
+export type RetryPaymentInput = z.infer<typeof retryPaymentSchema>;
 
 export const cartEstimateSchema = z
   .object({

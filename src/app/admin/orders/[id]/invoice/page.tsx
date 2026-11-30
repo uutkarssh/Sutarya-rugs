@@ -53,9 +53,9 @@ export default async function InvoicePage({ params }: { params: Params }) {
         <div>
           <h3 className="font-semibold">Payment</h3>
           <p className="text-muted-foreground">
-            {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online (Razorpay)"}<br />
+            {order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online payment)"}<br />
             Status: {order.paymentStatus}
-            {payments[0]?.razorpayPaymentId ? ` · ${payments[0].razorpayPaymentId}` : ""}
+            {payments[0]?.utr ? ` · UTR ${payments[0].utr}` : ""}
           </p>
         </div>
       </div>

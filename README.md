@@ -3,9 +3,10 @@
 Production e-commerce storefront + admin panel for **Sutarya Rugs** — handwoven
 rugs, kilims, jute weaves and handicrafts from Bhadohi, Uttar Pradesh, India.
 
-**Status: all 8 phases complete + Phase 9 (Supabase → Appwrite migration)
-verified.** Every phase has an honest verification report in
-[`docs/PHASE-0.md`](docs) → [`docs/PHASE-9.md`](docs). All seeded products
+**Status: all 8 phases complete + Phase 9 (Supabase → Appwrite migration) +
+Phase 10 (Razorpay → FamGateway UPI migration, full policy content, founder
+& contact updates) verified.** Every phase has an honest verification report
+in [`docs/PHASE-0.md`](docs) → [`docs/PHASE-9.md`](docs). All seeded products
 are clearly marked SAMPLE data to be replaced from the admin panel.
 
 ## Stack
@@ -17,7 +18,7 @@ are clearly marked SAMPLE data to be replaced from the admin panel.
 | Auth | Appwrite Account API — 100% server-side SSR sessions (httpOnly cookie), email+password, Google, reset |
 | Database | Appwrite TablesDB (21 tables) via `node-appwrite`; schema created by `scripts/appwrite-setup.ts` |
 | Storage | Appwrite Storage — one `files` bucket with file-level security (product images public, enquiry attachments private) |
-| Payments | Razorpay (UPI/cards/netbanking) + Cash on Delivery with rules |
+| Payments | FamGateway (UPI via hosted QR/intent page, UTR-verified) + Cash on Delivery with rules |
 | Validation | Zod on every input, client + server; React Hook Form on the storefront |
 | Email | Resend (optional, behind env flag) via a single `notifyOrder()` |
 | Tests | Vitest (80 unit tests: pricing, coupons, stock, transitions, signatures, validation, Appwrite guards) |
@@ -42,15 +43,23 @@ Singapore region `sgp.cloud.appwrite.io`).
 3. **Auth → Providers**: enable Email/Password; add Google if wanted.
 4. **Platforms → Web App**: add your domain (and `localhost` for dev).
 
-### 1.2 Razorpay (online payments)
+### 1.2 FamGateway (online UPI payments)
 
-1. Create an account at [razorpay.com](https://razorpay.com), switch to
-   **Test mode** for development.
-2. **Settings → API Keys**: generate keys → `RAZORPAY_KEY_ID`,
-   `RAZORPAY_KEY_SECRET`, public copy → `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
-3. **Settings → Webhooks**: add `https://YOUR-DOMAIN/api/webhooks/razorpay`,
-   events `payment.captured`, `payment.failed`, secret →
-   `RAZORPAY_WEBHOOK_SECRET`.
+The store collects online payments by **UPI** through
+[FamGateway](https://famgateway.in) (non-custodial: money lands directly in
+the store's registered UPI account).
+
+1. Create an account at [famgateway.in](https://famgateway.in) and connect
+   your payment gateway in **Dashboard → Integrations** (FamPay Gmail IMAP
+   or Paytm for Business).
+2. **Dashboard → API Keys** → copy the key → `FAMGATEWAY_API_KEY`
+   (server-only secret).
+3. Recommended backup: **Dashboard → Webhooks** → add
+   `https://YOUR-DOMAIN/api/webhooks/famgateway` (every order also passes
+   its webhook URL when the session is created, so this is redundancy).
+
+No public key is needed — sessions are created and verified entirely
+server-side; the browser only ever sees the hosted payment page URL.
 
 ### 1.3 Local install
 
@@ -91,7 +100,7 @@ step-by-step guide: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
    - `NEXT_PUBLIC_SITE_URL=https://your-domain`
    - `APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1`
    - `APPWRITE_PROJECT_ID=…`, `APPWRITE_API_KEY=…`
-   - plus the Razorpay variables when ready.
+   - `FAMGATEWAY_API_KEY=fam_…` (UPI payments), `ADMIN_EMAIL=…`.
 4. Deploy. Redeploy after setting variables so `NEXT_PUBLIC_*` values are
    inlined.
 5. Run `bun run appwrite:setup && bun run appwrite:seed` once if you want
@@ -134,9 +143,12 @@ them whenever you like (deactivate them, or edit each into a real product).
   with Appwrite atomic operators inside optimistic transactions — two buyers
   of the last unit cannot both succeed (**verified live** by
   `scripts/concurrency-e2e.ts`: exactly one parallel checkout wins).
-- **Razorpay**: server-created orders; Checkout success verified by
-  HMAC-SHA256 signature server-side; the webhook is verified against the raw
-  body and is idempotent; a closed browser tab never loses a paid order.
+- **FamGateway (UPI)**: sessions are created server-side with our computed
+  amount; payments are confirmed only by the gateway's server-to-server
+  verification or the HMAC-SHA256-signed webhook, always with an exact
+  amount match against the order total; processing is idempotent; a closed
+  browser tab never loses a paid order. Refunds are issued manually from
+  the store's own UPI app (non-custodial gateway) per the published policy.
 - **All data access is server-side.** The browser never receives the
   Appwrite API key or endpoint credentials; the API key lives only in
   server-only modules (guarded by `server-only` + an ESLint rule).
@@ -148,7 +160,7 @@ them whenever you like (deactivate them, or edit each into a real product).
   images per-file public, enquiry attachments private (streamed only to
   signed-in admins via `/api/files/enquiries/[fileId]`).
 - **Markdown** renders through react-markdown with raw HTML disabled.
-- **Security headers**: CSP (Razorpay + Appwrite hosts), `X-Frame-Options:
+- **Security headers**: CSP (Appwrite + FamGateway hosts), `X-Frame-Options:
   DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
 - **Order numbers are not secrets**: order pages require the checkout cookie
   or account ownership; public tracking needs the number **plus** the email
@@ -169,6 +181,7 @@ bun run typecheck        # tsc --noEmit
 bun run lint             # eslint (zero-warning policy)
 bun run test             # 80 unit tests
 bun run appwrite:setup   # create/repair the Appwrite schema (idempotent)
+bun run appwrite:migrate-famgateway  # one-time Razorpay→FamGateway schema migration
 bun run appwrite:seed    # seed sample catalogue + pages + settings
 bun run create-admin     # promote ADMIN_EMAIL to admin after signup
 bun run verify:env       # PASS/WARN/FAIL for every env variable
@@ -186,10 +199,9 @@ npx tsx scripts/e2e-cleanup.ts          # remove artifacts left by the above
 
 ## 6. Known limitations (honest list)
 
-1. Live Razorpay test-mode payments and Google OAuth need the owner's
-   accounts (signature/idempotency logic is unit-tested and the flows are
-   implemented per Appwrite/Razorpay official patterns — see PHASE-9 §2 for
-   exactly what was and was not run live).
+1. Live UPI payments depend on the owner's FamGateway account staying
+   connected (gateway active + API key valid — both verified live during
+   Phase 10). Google OAuth needs the owner's Google credentials.
 2. Catalogue filtering and admin order/customer filters run in memory over
    active rows — perfect for hundreds of products/orders; a catalogue of
    tens of thousands should push facets into indexed queries.
@@ -200,3 +212,7 @@ npx tsx scripts/e2e-cleanup.ts          # remove artifacts left by the above
 5. Appwrite session secrets are only returned in an API-key context, so all
    session creation runs on the server with the admin client (the official
    SSR pattern) — the browser only ever holds our httpOnly cookie.
+6. UPI payment sessions expire after a short window (shown on the gateway's
+   payment page); unpaid orders keep a “Try paying again” button on the
+   order page that mints a fresh session. Cards/netbanking are not offered
+   (UPI + COD only).

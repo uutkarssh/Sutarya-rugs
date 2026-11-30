@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "appwrite:setup": "tsx scripts/appwrite-setup.ts",
+    "appwrite:migrate-famgateway": "tsx scripts/appwrite-migrate-famgateway.ts",
     "appwrite:seed": "tsx scripts/appwrite-seed.ts",
     "create-admin": "tsx scripts/create-admin.ts",
     "verify:env": "tsx scripts/verify-env.ts"

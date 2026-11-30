@@ -45,13 +45,13 @@ type TableDef = { id: string; name: string; columns: ColumnDef[]; indexes: Index
 const ROLE = ["CUSTOMER", "ADMIN"];
 const GROUP = ["RUGS", "HANDICRAFTS"];
 const WEAVE = ["HAND_KNOTTED", "HANDWOVEN", "HAND_TUFTED", "FLATWEAVE", "OTHER"];
-const PAYMENT_METHOD = ["RAZORPAY", "COD"];
+const PAYMENT_METHOD = ["UPI", "COD"];
 const PAYMENT_STATUS = ["PENDING", "PAID", "FAILED", "REFUNDED"];
 const ORDER_STATUS = [
   "PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED",
   "CANCELLED", "RETURN_REQUESTED", "RETURNED",
 ];
-const PAYMENT_RECORD_STATUS = ["CREATED", "AUTHORIZED", "CAPTURED", "FAILED", "REFUNDED"];
+const PAYMENT_RECORD_STATUS = ["CREATED", "CAPTURED", "FAILED", "EXPIRED", "REFUNDED"];
 const COUPON_TYPE = ["PERCENT", "FLAT"];
 const REVIEW_STATUS = ["PENDING", "APPROVED", "REJECTED"];
 const ENQUIRY_TYPE = ["CUSTOM_ORDER", "WHOLESALE", "CONTACT"];
@@ -247,19 +247,19 @@ const SCHEMA: TableDef[] = [
   },
   {
     id: "payments",
-    name: "Razorpay payment records",
+    name: "FamGateway UPI payment records",
     columns: [
       { kind: "string", key: "orderId", size: 64, required: true },
-      { kind: "string", key: "razorpayOrderId", size: 80 },
-      { kind: "string", key: "razorpayPaymentId", size: 80 },
-      { kind: "string", key: "signature", size: 256 },
+      { kind: "string", key: "famOrderId", size: 40 },
+      { kind: "string", key: "utr", size: 40 },
+      { kind: "string", key: "senderName", size: 120 },
       { kind: "integer", key: "amountPaise", min: 0, required: true },
       { kind: "enum", key: "status", elements: PAYMENT_RECORD_STATUS, xdefault: "CREATED" },
       { kind: "text", key: "rawPayload" }, // JSON snapshot
     ],
     indexes: [
       { key: "order_idx", type: "key", columns: ["orderId"] },
-      { key: "rzp_order_idx", type: "key", columns: ["razorpayOrderId"] },
+      { key: "fam_order_idx", type: "key", columns: ["famOrderId"] },
     ],
   },
   {

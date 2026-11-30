@@ -5,10 +5,7 @@ import {
   ORDER_STATUSES,
   shouldRestoreStock,
 } from "@/lib/orders-status";
-import {
-  computeCheckoutSignatureForTest,
-  computeWebhookSignatureForTest,
-} from "@/lib/razorpay";
+import { amountMatchesPaise, computeWebhookSignatureForTest } from "@/lib/famgateway";
 
 describe("K.9 order status transitions", () => {
   it("allows the happy path", () => {
@@ -57,83 +54,88 @@ describe("K.9 order status transitions", () => {
   });
 });
 
-describe("K.9 Razorpay signature verification (real HMAC)", () => {
-  const KEY_SECRET = "test-key-secret-9f8a7b6c";
-  const WEBHOOK_SECRET = "test-webhook-secret-4d3e2f1a";
+describe("K.9 FamGateway verification (real HMAC math)", () => {
+  // FamGateway signs webhooks with the merchant API key itself.
+  const API_KEY = "fam_test_key_9f8a7b6c5d4e3f2a";
 
-  const originalEnv = {
-    keyId: process.env.RAZORPAY_KEY_ID,
-    keySecret: process.env.RAZORPAY_KEY_SECRET,
-    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
-  };
+  const originalEnv = process.env.FAMGATEWAY_API_KEY;
 
   beforeAll(() => {
-    process.env.RAZORPAY_KEY_ID = "rzp_test_fake";
-    process.env.RAZORPAY_KEY_SECRET = KEY_SECRET;
-    process.env.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    process.env.FAMGATEWAY_API_KEY = API_KEY;
   });
 
   afterAll(() => {
-    for (const [key, value] of Object.entries(originalEnv)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
+    if (originalEnv === undefined) {
+      delete process.env.FAMGATEWAY_API_KEY;
+    } else {
+      process.env.FAMGATEWAY_API_KEY = originalEnv;
     }
   });
 
-  it("accepts a correctly-signed checkout payload", async () => {
-    const { verifyCheckoutSignature } = await import("@/lib/razorpay");
-    const orderId = "order_test123";
-    const paymentId = "pay_test456";
-    const signature = computeCheckoutSignatureForTest({
-      razorpayOrderId: orderId,
-      razorpayPaymentId: paymentId,
-      keySecret: KEY_SECRET,
+  it("verifies a correctly-signed webhook over the RAW body", async () => {
+    const { verifyFamWebhookSignature } = await import("@/lib/famgateway");
+    const rawBody = JSON.stringify({
+      event: "payment.success",
+      status: "success",
+      order_id: "fg_ABCD1234",
+      amount: 499,
+      utr: "420987654321",
+      sender_name: "Rahul Sharma",
     });
-    expect(verifyCheckoutSignature({ razorpayOrderId: orderId, razorpayPaymentId: paymentId, signature })).toBe(true);
+    const good = computeWebhookSignatureForTest(rawBody, API_KEY);
+    expect(verifyFamWebhookSignature(rawBody, good)).toBe(true);
   });
 
-  it("rejects a tampered checkout payload", async () => {
-    const { verifyCheckoutSignature } = await import("@/lib/razorpay");
-    const signature = computeCheckoutSignatureForTest({
-      razorpayOrderId: "order_test123",
-      razorpayPaymentId: "pay_legit",
-      keySecret: KEY_SECRET,
-    });
-    // Attacker swapped the payment id but kept the old signature.
-    expect(
-      verifyCheckoutSignature({ razorpayOrderId: "order_test123", razorpayPaymentId: "pay_attacker", signature }),
-    ).toBe(false);
+  it("rejects a tampered body (signature no longer matches)", async () => {
+    const { verifyFamWebhookSignature } = await import("@/lib/famgateway");
+    const rawBody = '{"event":"payment.success","order_id":"fg_ABCD1234","amount":499}';
+    const signature = computeWebhookSignatureForTest(rawBody, API_KEY);
+    // Attacker inflates the amount but keeps the old signature.
+    const tampered = rawBody.replace("499", "49900");
+    expect(verifyFamWebhookSignature(tampered, signature)).toBe(false);
   });
 
   it("rejects a signature made with the wrong secret", async () => {
-    const { verifyCheckoutSignature } = await import("@/lib/razorpay");
-    const signature = computeCheckoutSignatureForTest({
-      razorpayOrderId: "order_test123",
-      razorpayPaymentId: "pay_test456",
-      keySecret: "wrong-secret",
-    });
-    expect(verifyCheckoutSignature({ razorpayOrderId: "order_test123", razorpayPaymentId: "pay_test456", signature })).toBe(false);
+    const { verifyFamWebhookSignature } = await import("@/lib/famgateway");
+    const rawBody = '{"event":"payment.success","order_id":"fg_ABCD1234"}';
+    const forged = computeWebhookSignatureForTest(rawBody, "fam_wrong_secret");
+    expect(verifyFamWebhookSignature(rawBody, forged)).toBe(false);
   });
 
-  it("verifies webhook signatures over the RAW body", async () => {
-    const { verifyWebhookSignature } = await import("@/lib/razorpay");
-    const rawBody = JSON.stringify({
-      event: "payment.captured",
-      payload: { payment: { entity: { id: "pay_X", order_id: "order_Y" } } },
-    });
-    const good = computeWebhookSignatureForTest(rawBody, WEBHOOK_SECRET);
-    expect(verifyWebhookSignature(rawBody, good)).toBe(true);
-    expect(verifyWebhookSignature(rawBody + " ", good)).toBe(false); // body tampered
-    expect(verifyWebhookSignature(rawBody, "f".repeat(64))).toBe(false); // fake signature
+  it("rejects a fake signature of the right length", async () => {
+    const { verifyFamWebhookSignature } = await import("@/lib/famgateway");
+    expect(verifyFamWebhookSignature('{"event":"payment.success"}', "f".repeat(64))).toBe(false);
   });
 
-  it("rejects using the key secret as the webhook secret", async () => {
-    const { verifyWebhookSignature } = await import("@/lib/razorpay");
-    const rawBody = '{"event":"payment.captured"}';
-    const wrongSecretSignature = computeWebhookSignatureForTest(rawBody, KEY_SECRET);
-    expect(verifyWebhookSignature(rawBody, wrongSecretSignature)).toBe(false);
+  it("rejects an empty signature", async () => {
+    const { verifyFamWebhookSignature } = await import("@/lib/famgateway");
+    expect(verifyFamWebhookSignature('{"event":"payment.success"}', "")).toBe(false);
+  });
+});
+
+describe("K.9 gateway amount ↔ paise matching", () => {
+  it("matches exact rupee strings and numbers", () => {
+    expect(amountMatchesPaise("499", 49900)).toBe(true);
+    expect(amountMatchesPaise("499.00", 49900)).toBe(true);
+    expect(amountMatchesPaise(499, 49900)).toBe(true);
+    expect(amountMatchesPaise("1234.50", 123450)).toBe(true);
+    expect(amountMatchesPaise("1", 100)).toBe(true);
+  });
+
+  it("rejects mismatched amounts", () => {
+    expect(amountMatchesPaise("499", 4990)).toBe(false);
+    expect(amountMatchesPaise("499.99", 49900)).toBe(false);
+    expect(amountMatchesPaise("500", 49900)).toBe(false);
+  });
+
+  it("rejects garbage and missing amounts", () => {
+    expect(amountMatchesPaise(null, 49900)).toBe(false);
+    expect(amountMatchesPaise("", 49900)).toBe(false);
+    expect(amountMatchesPaise("not-a-number", 49900)).toBe(false);
+    expect(amountMatchesPaise(Number.NaN, 49900)).toBe(false);
+  });
+
+  it("is float-safe for exact half-rupee values", () => {
+    expect(amountMatchesPaise("499.55", 49955)).toBe(true);
   });
 });

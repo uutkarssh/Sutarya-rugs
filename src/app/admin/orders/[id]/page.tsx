@@ -45,7 +45,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
         <div>
           <h1 className="font-display text-2xl font-semibold">{order.orderNumber}</h1>
           <p className="text-sm text-muted-foreground">
-            {new Date(order.createdAt).toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online (Razorpay)"}
+            {new Date(order.createdAt).toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online payment)"}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Badge variant={order.status === "CANCELLED" ? "destructive" : order.status === "DELIVERED" ? "success" : "secondary"}>
@@ -126,7 +126,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
                   {payments.map((payment) => (
                     <li key={payment.id} className="flex flex-wrap justify-between gap-2">
                       <span className="text-muted-foreground">
-                        {payment.razorpayPaymentId ?? payment.razorpayOrderId ?? "—"} · {payment.status}
+                        {payment.utr ? `UTR ${payment.utr}` : payment.famOrderId ?? "—"} · {payment.status}
                       </span>
                       <span className="font-medium">{formatPaise(payment.amountPaise)}</span>
                     </li>

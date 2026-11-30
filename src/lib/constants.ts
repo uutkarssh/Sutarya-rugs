@@ -119,6 +119,12 @@ export const DEFAULT_SETTINGS = {
   codEnabled: true,
   codMaxOrderPaise: 5000000,
   lowStockThreshold: 3,
-  supportEmail: "hello@sutaryarugs.in",
+  supportEmail: "step.tech.h@gmail.com",
   supportPhone: "+91 90000 00000",
 };
+
+/** Enquiry / support inbox shown across the storefront. */
+export const SUPPORT_EMAIL = "step.tech.h@gmail.com";
+
+/** Founder of Sutarya Rugs (about page, invoices, story). */
+export const FOUNDER_NAME = "Utkarsh Maurya";

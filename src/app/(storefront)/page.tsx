@@ -189,7 +189,7 @@ export default async function HomePage() {
             { icon: Leaf, title: "Handwoven", text: "Every rug is woven by hand — no power looms." },
             { icon: Truck, title: "Free shipping", text: "Across India on orders above ₹4,999." },
             { icon: RefreshCcw, title: "Easy returns", text: "7-day returns on undamaged rugs." },
-            { icon: ShieldCheck, title: "Secure payment", text: "UPI, cards and netbanking via Razorpay." },
+            { icon: ShieldCheck, title: "Secure payment", text: "UPI payments verified by bank reference (UTR)." },
           ].map((item) => (
             <div key={item.title} className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-terracotta-soft text-terracotta">

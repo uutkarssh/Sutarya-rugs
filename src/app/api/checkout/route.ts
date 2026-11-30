@@ -22,7 +22,9 @@ import { validateCoupon } from "@/lib/pricing/coupons";
 import { getStoreSettings } from "@/lib/settings";
 import { formatOrderNumber, nextSequence } from "@/lib/orders";
 import { stockChangeOutcome } from "@/lib/orders-status";
-import { createRazorpayOrder } from "@/lib/razorpay";
+import { createFamPaymentSession } from "@/lib/famgateway";
+import { isFamGatewayConfigured } from "@/lib/env";
+import { DEFAULT_SITE_URL } from "@/lib/constants";
 import { notifyAdminOfOrder, notifyOrder } from "@/lib/email";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 
@@ -42,8 +44,9 @@ import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
  *      order transaction (a concurrent redemption 409s the commit).
  *   4. COD eligibility checked against admin settings.
  *   5. Order numbers are MAX+1 (not COUNT+1) with retry on races.
- *   6. Razorpay orders are created server-side; nothing is marked paid
- *      until the signature is verified (verify route / webhook).
+ *   6. FamGateway UPI sessions are created server-side with OUR computed
+ *      amount; nothing is marked paid until the gateway confirms payment
+ *      server-to-server (webhook / verify — the client never sends amounts).
  *
  * Phase A: validate + load variants + compute totals (pre-checks).
  * Phase B: TX1 — atomic stock decrement + deterministic verification
@@ -200,14 +203,30 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // For online payments, create the Razorpay order FIRST; if that fails the
-  // customer has lost nothing (no local order row yet).
-  let razorpayOrder: { id: string; amount: number } | null = null;
-  if (input.paymentMethod === "RAZORPAY") {
+  // For UPI payments, create the FamGateway session FIRST; if that fails the
+  // customer has lost nothing (no local order row yet). The return URL is
+  // keyed by the local payment row id (pre-generated, deterministic) because
+  // the FamGateway order id only exists after this call.
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
+  let famSession: { famOrderId: string; paymentUrl: string; paymentRowId: string } | null = null;
+  if (input.paymentMethod === "UPI") {
+    if (!isFamGatewayConfigured()) {
+      return NextResponse.json(
+        { error: "Online payment is not available on this store right now. Please choose Cash on Delivery." },
+        { status: 400 },
+      );
+    }
     try {
-      const provisionalNumber = `draft-${Date.now().toString(36)}`;
-      const rp = await createRazorpayOrder({ amountPaise: totals.totalPaise, receipt: provisionalNumber });
-      razorpayOrder = { id: rp.id, amount: rp.amount };
+      const paymentRowId = crypto.randomUUID().replace(/-/g, "");
+      const session = await createFamPaymentSession({
+        amountPaise: totals.totalPaise,
+        customerName: input.address.name,
+        customerEmail: input.email,
+        customerPhone: phone,
+        returnUrl: `${siteUrl}/api/checkout/return?p=${paymentRowId}`,
+        webhookUrl: `${siteUrl}/api/webhooks/famgateway`,
+      });
+      famSession = { famOrderId: session.famOrderId, paymentUrl: session.checkoutUrl, paymentRowId };
     } catch (e) {
       const message = e instanceof Error ? e.message : "Online payment is unavailable right now.";
       return NextResponse.json({ error: `${message} You can still order with Cash on Delivery.` }, { status: 502 });
@@ -359,13 +378,13 @@ export async function POST(request: NextRequest) {
           note: input.paymentMethod === "COD" ? "Order placed (Cash on Delivery)" : "Order created, awaiting payment",
           createdByAdminId: null,
         });
-        if (razorpayOrder) {
-          await tx.create(T.payments, crypto.randomUUID().replace(/-/g, ""), {
+        if (famSession) {
+          await tx.create(T.payments, famSession.paymentRowId, {
             orderId,
-            razorpayOrderId: razorpayOrder.id,
-            razorpayPaymentId: null,
-            signature: null,
-            amountPaise: razorpayOrder.amount,
+            famOrderId: famSession.famOrderId,
+            utr: null,
+            senderName: null,
+            amountPaise: totals.totalPaise,
             status: "CREATED",
             rawPayload: null,
           });
@@ -416,7 +435,7 @@ export async function POST(request: NextRequest) {
     orderNumber: created.orderNumber,
     totalPaise: created.totalPaise,
     paymentMethod: input.paymentMethod,
-    razorpay: razorpayOrder ? { orderId: razorpayOrder.id, amount: razorpayOrder.amount, currency: "INR" } : null,
+    paymentUrl: famSession?.paymentUrl ?? null,
   });
   const cookie = request.cookies.get("recent_orders")?.value;
   const recent = cookie ? cookie.split(",").filter(Boolean).slice(-4) : [];

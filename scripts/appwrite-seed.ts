@@ -36,62 +36,366 @@ const SITE_PAGES: { slug: string; title: string; body: string }[] = [
   {
     slug: "about-us",
     title: "About Us",
-    body: `Sutarya Rugs is a small rug house from Bhadohi, Uttar Pradesh — the town India's hand-knotted carpet trade has called home for over a century.\n\nWe work directly with weaver families in and around Bhadohi. There is no middle layer and no factory floor: rugs are knotted and woven in weaver homes, on looms that often belong to the family. When you buy from us, the largest share of what you pay goes to the hands that made the piece.\n\nToday we ship hand-knotted wool rugs, handwoven durries, kilims, jute weaves, rugs for children, and a carefully chosen range of wooden, brass, woven and embroidered handicrafts from the same artisan network. Everything is made in India, priced in rupees, and built to be lived on — not looked at.`,
+    body: `Sutarya Rugs is a small rug house from Bhadohi, Uttar Pradesh — the town India's hand-knotted carpet trade has called home for over a century.
+
+We work directly with weaver families in and around Bhadohi. There is no middle layer and no factory floor: rugs are knotted and woven in weaver homes, on looms that often belong to the family. When you buy from us, the largest share of what you pay goes to the hands that made the piece.
+
+## Our founder
+
+**Utkarsh Maurya** grew up in the carpet belt of Bhadohi, among weavers whose craft fills showrooms across the world while their own names stay unknown. Sutarya Rugs is his answer to that imbalance — a store that sells what the weavers make, directly, and says exactly who made it. Utkarsh leads sourcing, checks every rug before dispatch, and answers customer mail personally.
+
+## What we make
+
+Today we ship hand-knotted wool rugs, handwoven durries, kilims, jute weaves, rugs for children, and a carefully chosen range of wooden, brass, woven and embroidered handicrafts from the same artisan network. Everything is made in India, priced in rupees, and built to be lived on — not looked at.
+
+## Why buy direct
+
+- **Fair share for makers** — no export houses, no commission agents between you and the loom.
+- **Honest product pages** — every listing names the material, the weave and the origin.
+- **One owner, one inbox** — write to step.tech.h@gmail.com and the founder replies.`,
   },
   {
     slug: "our-story",
     title: "Our Story",
-    body: `Every rug town has an origin story. Ours begins with a loom in a courtyard.\n\nOur founder grew up around Bhadohi's weavers — cousins who could read a design sheet like a book, neighbours whose looms filled the afternoon with a soft wooden rhythm. What they made travelled to showrooms in Delhi and Mumbai, then to living rooms in Europe and America. What they earned was a fraction of the price tag.\n\nSutarya Rugs began in 2026 with a simple decision: sell what the weavers make, directly, and say exactly who made it. We started with nine collections and a promise — every product page names the material, the weave and the origin, because that is the information a fair purchase deserves.\n\nWe are still small and we intend to stay that way. Small means we can tell you which family wove your rug, how many weeks it took, and exactly what happens if it doesn't work out in your home.`,
+    body: `Every rug town has an origin story. Ours begins with a loom in a courtyard.
+
+**Utkarsh Maurya**, our founder, grew up around Bhadohi's weavers — cousins who could read a design sheet like a book, neighbours whose looms filled the afternoon with a soft wooden rhythm. What they made travelled to showrooms in Delhi and Mumbai, then to living rooms in Europe and America. What they earned was a fraction of the price tag.
+
+Sutarya Rugs began in 2026 with a simple decision made by Utkarsh: sell what the weavers make, directly, and say exactly who made it. We started with nine collections and a promise — every product page names the material, the weave and the origin, because that is the information a fair purchase deserves.
+
+We are still small and we intend to stay that way. Small means Utkarsh can tell you which family wove your rug, how many weeks it took, and exactly what happens if it doesn't work out in your home.`,
   },
   {
     slug: "craftsmanship",
     title: "Craftsmanship",
-    body: `## How a hand-knotted rug is made\n\nA hand-knotted rug begins as a design graph — a map of knots, one cell per knot. A weaver ties each knot by hand around the warp threads, row after row, trimming and shearing as the pile grows. A 6 × 9 ft rug at a standard knot density carries well over half a million knots and takes a family of weavers around four to six weeks.\n\n## The weaves we work with\n\n- **Hand-knotted** — the classic Bhadohi craft. Dense, durable, one-of-a-kind.\n- **Handwoven / flatweave** — no pile; the same yarn, woven flat. Kilims and durries live here.\n- **Hand-tufted** — a tufting gun pushes yarn through a stretched canvas. Crisper patterns, friendlier prices, still finished entirely by hand.\n- **Braided & other techniques** — for jute baskets, macramé and mixed-material pieces.\n\n## What "handmade" means for your rug\n\nSlight irregularity is the signature of a human hand: a knot column that breathes, edges that aren't laser-straight, tone that shifts across the pile. None of these are defects. They are the difference between a floor covering and a craft.`,
+    body: `## How a hand-knotted rug is made
+
+A hand-knotted rug begins as a design graph — a map of knots, one cell per knot. A weaver ties each knot by hand around the warp threads, row after row, trimming and shearing as the pile grows. A 6 × 9 ft rug at a standard knot density carries well over half a million knots and takes a family of weavers around four to six weeks.
+
+## The weaves we work with
+
+- **Hand-knotted** — the classic Bhadohi craft. Dense, durable, one-of-a-kind.
+- **Handwoven / flatweave** — no pile; the same yarn, woven flat. Kilims and durries live here.
+- **Hand-tufted** — a tufting gun pushes yarn through a stretched canvas. Crisper patterns, friendlier prices, still finished entirely by hand.
+- **Braided & other techniques** — for jute baskets, macramé and mixed-material pieces.
+
+## Quality before dispatch
+
+Every piece is inspected by hand before it leaves Bhadohi — pile direction, edge binding, colour matching against the approved sample, and a final vacuum and roll. If a piece fails, it stays with us.
+
+## What "handmade" means for your rug
+
+Slight irregularity is the signature of a human hand: a knot column that breathes, edges that aren't laser-straight, tone that shifts across the pile. None of these are defects. They are the difference between a floor covering and a craft.`,
   },
   {
     slug: "faq",
     title: "Frequently Asked Questions",
-    body: `## Ordering\n\n**Can I order without creating an account?**\nYes — guest checkout is available. You will need an account only to see your order history.\n\n**Can I request a size or colour you don't stock?**\nYes. Use the custom order form and describe what you need; our weavers will quote and confirm before anything is made.\n\n## Payments\n\n**What payment methods do you accept?**\nUPI, cards and netbanking through Razorpay, plus Cash on Delivery on eligible orders.\n\n**Is COD available on every order?**\nCOD is available on orders below a configurable limit and to serviceable pincodes. The limit is shown at checkout.\n\n## Shipping & delivery\n\n**How long does delivery take?**\nRugs dispatch in 3–5 working days and typically arrive within 5–10 working days across India.\n\n**How is shipping calculated?**\nBy weight band; orders above the free-shipping threshold ship free. The threshold is shown in your cart.\n\n## Returns\n\n**Can I return a rug?**\nUndamaged rugs can be returned within 7 days of delivery. See our Refunds & Returns policy for the full terms.`,
+    body: `## Ordering
+
+**Can I order without creating an account?**
+Yes — guest checkout is available. You will need an account only to see your order history.
+
+**Can I request a size or colour you don't stock?**
+Yes. Use the [custom order form](/custom-order) and describe what you need; our weavers will quote and confirm before anything is made.
+
+## Payments
+
+**What payment methods do you accept?**
+Online payments by **UPI** (scan a QR or use PhonePe, Google Pay, Paytm, or any UPI app) and **Cash on Delivery** on eligible orders.
+
+**Is my UPI payment confirmed instantly?**
+Yes — the payment page watches for the bank confirmation and your order is confirmed automatically, usually within seconds. Every payment is matched to its bank reference number (UTR) before the order moves to confirmed.
+
+**Is COD available on every order?**
+COD is available on orders below a configurable limit and to serviceable pincodes. The limit is shown at checkout.
+
+**Do you accept cards or netbanking?**
+Not yet — UPI and COD only for now.
+
+## Shipping & delivery
+
+**How long does delivery take?**
+Rugs dispatch in 3–5 working days and typically arrive within 5–10 working days across India.
+
+**How is shipping calculated?**
+By weight band; orders above the free-shipping threshold (₹4,999) ship free. The threshold is shown in your cart.
+
+## Returns
+
+**Can I return a rug?**
+Undamaged rugs can be returned within 7 days of delivery. See our [Refunds & Returns policy](/pages/refund-return-policy) for the full terms.
+
+**Still unsure about something?**
+Write to step.tech.h@gmail.com — we reply within one working day.`,
   },
   {
     slug: "contact",
     title: "Contact Us",
-    body: `We answer every message within one working day.\n\n- **Email:** hello@sutaryarugs.in\n- **WhatsApp:** the floating chat button on any page (fastest)\n- **Workshop:** Bhadohi, Uttar Pradesh, India\n\nFor wholesale and B2B enquiries, please use the [wholesale form](/wholesale) — it reaches our bulk desk directly.\n\nFor custom sizes, colours and designs, use the [custom order form](/custom-order).`,
+    body: `We answer every message within one working day — usually much faster.
+
+- **Email:** [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com)
+- **WhatsApp:** the floating chat button on any page (fastest)
+- **Workshop:** Bhadohi, Uttar Pradesh, India
+
+For wholesale and B2B enquiries, please use the [wholesale form](/wholesale) — it reaches our bulk desk directly.
+
+For custom sizes, colours and designs, use the [custom order form](/custom-order).
+
+For order status, the [Track Order page](/track-order) shows live status with just your order number and the email or phone used at checkout.`,
   },
   {
     slug: "shipping-delivery-policy",
     title: "Shipping & Delivery Policy",
-    body: `## Dispatch\n\nIn-stock rugs and handicrafts are dispatched within 3–5 working days of a confirmed order or successful payment. Custom-made rugs are quoted individually; typical lead time is 4–8 weeks.\n\n## Shipping charges\n\nShipping is charged by weight band and shown before you pay. Orders at or above the free-shipping threshold (₹4,999 at launch) ship free anywhere in India.\n\n## Delivery time\n\nMost addresses in India receive deliveries within 5–10 working days of dispatch. Remote pincodes may take longer. Once your order ships, you will receive a courier name and tracking number by email, and you can track your order anytime on the Track Order page.\n\n## Cash on Delivery\n\nCOD is offered on eligible orders below the COD limit and to serviceable pincodes. If COD is unavailable for your pincode, checkout will show online payment options only.\n\n## Damaged or lost shipments\n\nIf a parcel arrives damaged, refuse delivery if possible and contact us immediately. If damage is discovered after opening, send photos within 48 hours of delivery and we will arrange a replacement or refund per the Refunds & Returns policy.`,
+    body: `## Dispatch
+
+In-stock rugs and handicrafts are dispatched within **3–5 working days** of a confirmed order or verified payment. Custom-made rugs are quoted individually; typical lead time is 4–8 weeks, and we update you at every milestone (loom started, weaving, washing, final QC).
+
+## Shipping charges
+
+Shipping is charged by weight band and shown before you pay:
+
+- Up to 2 kg — ₹99
+- 2 – 5 kg — ₹149
+- 5 – 20 kg — ₹249
+- Above 20 kg — ₹399
+
+Orders at or above the free-shipping threshold (**₹4,999**) ship free anywhere in India.
+
+## Delivery time
+
+Most addresses in India receive deliveries within **5–10 working days of dispatch**. Remote and North-East pincodes may take longer. Once your order ships, you receive the courier name and tracking number by email, and you can track your order anytime on the [Track Order page](/track-order).
+
+## Cash on Delivery
+
+COD is offered on eligible orders below the COD limit to serviceable pincodes. If COD is unavailable for your pincode, checkout shows online payment only.
+
+## Order confirmation calls
+
+For high-value and COD orders our team may call or WhatsApp you to confirm the delivery address before dispatch. This is a fraud-prevention step; we never ask for card numbers, OTPs or UPI PINs on a call.
+
+## Damaged or lost shipments
+
+If a parcel arrives damaged, refuse delivery if possible and contact us immediately. If damage is discovered after opening, send photos within **48 hours of delivery** and we will arrange a replacement or refund per the [Refunds & Returns policy](/pages/refund-return-policy). Lost shipments are re-shipped or refunded in full once the courier confirms the loss — usually within 7 working days.
+
+## International shipping
+
+We currently ship within India only. Write to step.tech.h@gmail.com if you need a rug shipped abroad and we will quote case by case.
+
+Questions? Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com).`,
   },
   {
     slug: "refund-return-policy",
     title: "Refund & Return Policy",
-    body: `## 7-day returns\n\nYou may return an undamaged, unused rug or handicraft within 7 days of delivery for a full refund of the product price. The item must be in its original condition, with packaging where practical. Return shipping for change-of-mind returns is paid by the customer.\n\n## How to start a return\n\nWrite to us from the Contact page or reply to your order confirmation email with your order number. We will confirm eligibility and arrange a reverse pickup where the courier serves your pincode.\n\n## Refund timelines\n\nOnce the return reaches us and passes inspection, refunds are issued within 5–7 working days. Online payments are refunded to the original payment method; COD orders are refunded by UPI or bank transfer to an account you nominate.\n\n## Custom-made and wholesale orders\n\nCustom-size and custom-design rugs are made to order and are not returnable unless they arrive damaged or do not match the agreed specification.\n\n## Damaged or incorrect items\n\nIf your order arrives damaged or is not what you ordered, contact us within 48 hours with photographs. We will arrange a free replacement or a full refund including shipping.`,
+    body: `## 7-day returns
+
+You may return an undamaged, unused rug or handicraft within **7 days of delivery** for a full refund of the product price. The item must be in its original condition, with packaging where practical. Return shipping for change-of-mind returns is paid by the customer.
+
+## What cannot be returned
+
+- Custom-size and custom-design rugs (made to order), unless damaged or not matching the agreed specification.
+- Items damaged after delivery through use, washing or misuse.
+- Handicrafts marked final-sale at the time of purchase (clearly labelled before you pay).
+
+## How to start a return
+
+Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com) or reply to your order confirmation email with your order number (format SR-YYYY-NNNNNN) and a photo of the item. We confirm eligibility within one working day and arrange a reverse pickup where the courier serves your pincode.
+
+## Refund timelines and method
+
+Once the return reaches us and passes inspection, refunds are issued within **5–7 working days**:
+
+- **UPI orders** — refunded to the same UPI / bank account the payment came from.
+- **COD orders** — refunded by UPI or bank transfer to an account you nominate.
+
+Because our payment gateway settles directly to the store's UPI account, refunds are issued manually after inspection — you receive a confirmation email with the reference number the moment it is sent.
+
+## Damaged or incorrect items
+
+If your order arrives damaged or is not what you ordered, contact us within **48 hours** with photographs. We arrange a **free replacement or a full refund including shipping** — the return pickup is on us.
+
+## Cancellations before dispatch
+
+See the [Cancellation Policy](/pages/cancellation-policy) — prepaid orders cancelled before dispatch are refunded in full within 5–7 working days.
+
+Questions? Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com).`,
   },
   {
     slug: "cancellation-policy",
     title: "Cancellation Policy",
-    body: `## Before dispatch\n\nYou can cancel any order before it is dispatched — free of charge. Use the Contact page or reply to your confirmation email with your order number. Prepaid orders are refunded in full within 5–7 working days of cancellation.\n\n## After dispatch\n\nOnce an order is dispatched it cannot be cancelled; please use the 7-day return window instead.\n\n## Custom orders\n\nCustom-made rugs enter production on confirmation. They can be cancelled free of charge within 48 hours of confirming the quote; after production begins, the advance is non-refundable.\n\n## Our side\n\nIf we cannot fulfil an order (stock error, courier serviceability, payment verification failure), we will cancel it promptly and refund any amount taken, in full.`,
+    body: `## By you, before dispatch
+
+You can cancel any order **before it is dispatched** — free of charge. Use the [Contact page](/pages/contact) or reply to your confirmation email with your order number. Prepaid orders are refunded in full within 5–7 working days of cancellation.
+
+## By you, after dispatch
+
+Once an order is dispatched it cannot be cancelled; please use the 7-day return window instead (see the [Refunds & Returns policy](/pages/refund-return-policy)). Refusing a COD delivery counts as a return, and repeated refusals may restrict COD for the address.
+
+## Custom orders
+
+Custom-made rugs enter production on confirmation. They can be cancelled **free of charge within 48 hours** of confirming the quote; after production begins, the advance is non-refundable because yarn is dyed and loom time is blocked for your piece.
+
+## By us
+
+If we cannot fulfil an order — stock error, courier serviceability, payment verification failure — we cancel it promptly and refund any amount taken, in full. You are notified by email with the reason.
+
+## Payment-session expiry
+
+Unpaid UPI orders do not need cancellation: the payment link simply expires and no money leaves your account. If you were charged but the order still shows "payment pending", contact us with the UPI reference — we reconcile and confirm the same day.
+
+Questions? Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com).`,
   },
   {
     slug: "payment-information",
     title: "Payment Information",
-    body: `## Online payments\n\nWe accept UPI, credit and debit cards, and netbanking through Razorpay, India's widely used payment gateway. Your card details never touch our servers — Razorpay handles them under PCI-DSS compliance.\n\nEvery online payment is verified server-side against Razorpay's signature before your order is confirmed.\n\n## Cash on Delivery\n\nCOD is available on eligible orders below the COD limit to serviceable pincodes. Pay the courier in cash (or UPI where offered) when your order arrives. The eligible amount is shown automatically at checkout.\n\n## Invoices\n\nA GST invoice is issued with every order and is also available from your account's order history.\n\n## Currency\n\nAll prices are in Indian Rupees (₹). International shipping and multi-currency pricing may arrive later — write to us if you need a rug shipped outside India.`,
+    body: `## Online payment — UPI
+
+We accept online payments by **UPI** through FamGateway, a zero-fee UPI automation platform. At checkout you are taken to a secure payment page where you can:
+
+- **Scan the QR code** with any UPI app (PhonePe, Google Pay, Paytm, BHIM, or your bank's app), or
+- **Tap the pay button on mobile** to open your UPI app directly.
+
+The payment lands directly in the store's registered UPI account — there is no intermediary wallet holding your money.
+
+## How your payment is verified
+
+Every payment is matched to its unique **bank reference number (UTR)** before your order is confirmed. The amount you pay is fixed by the payment session and always equals the order total computed by our server — you can never be overcharged or asked for a different amount. Verification is automatic and usually completes within seconds; your order page updates on its own.
+
+## Payment session validity
+
+A UPI payment link stays valid for a short window (the exact time is shown on the payment page). If it expires before you pay, no money has left your account — open your order page and tap **"Try paying again"** for a fresh link, any time.
+
+## Cash on Delivery
+
+COD is available on eligible orders below the COD limit to serviceable pincodes. Pay the courier in cash (or UPI where offered) when your order arrives. The eligible amount is shown automatically at checkout.
+
+## Security
+
+- We never ask for your card number, CVV, OTP or UPI PIN — on the website, on a call, or on WhatsApp.
+- Payments move bank-to-bank over UPI; no card data is ever stored by us.
+- The payment page is served by the gateway over HTTPS.
+
+## Invoices
+
+A GST invoice is issued with every order and is also available from your account's order history.
+
+## Currency
+
+All prices are in Indian Rupees (₹) and include applicable taxes unless stated otherwise.
+
+Questions about a payment? Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com) with your order number and UPI reference.`,
   },
   {
     slug: "privacy-policy",
     title: "Privacy Policy",
-    body: `## What we collect\n\nWhen you browse the store we collect what is needed to serve you: pages requested and basic device information. When you create an account or place an order we collect your name, email, phone, and shipping address — used only to fulfil your order and keep you informed about it.\n\n## What we never do\n\nWe do not sell or rent your personal information. We do not store card numbers. We do not send marketing email without your consent.\n\n## Payments\n\nOnline payments are processed by Razorpay. Payment confirmation data (order id, payment id, amount) is stored to reconcile orders; card details stay with Razorpay.\n\n## Third parties\n\nWe use Appwrite (accounts, database, image storage), Razorpay (payments), email delivery for order notifications, and a courier partner for delivery. Each receives only the data required for its job.\n\n## Your rights\n\nWrite to hello@sutaryarugs.in to access, correct or delete your data, or to close your account. Order records are retained as required by tax law.\n\n## Contact\n\nQuestions about this policy: hello@sutaryarugs.in`,
+    body: `## What we collect
+
+When you browse the store we collect what is needed to serve you: pages requested and basic device information. When you create an account or place an order we collect your name, email, phone, and shipping address — used only to fulfil your order and keep you informed about it.
+
+## What we never do
+
+We do not sell or rent your personal information. We do not store card numbers. We do not send marketing email without your consent.
+
+## Payments
+
+Online payments are processed by **FamGateway** over UPI. Payment confirmation data (session id, bank UTR reference, amount) is stored to reconcile and support orders; the money moves directly between your bank and the store's UPI account. No card or UPI credentials ever reach our servers.
+
+## Third parties we rely on
+
+- **Appwrite** (accounts, database, image storage)
+- **FamGateway** (UPI payment sessions and verification)
+- **Email delivery** for order notifications
+- **Courier partners** for delivery
+
+Each receives only the data required for its job.
+
+## Cookies
+
+We use a small number of essential cookies: your session (sign-in), your bag and wishlist (local storage), and a short-lived order-reference cookie after checkout so your browser can open its own confirmation page. No advertising or cross-site tracking cookies are used.
+
+## Your rights
+
+Write to [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com) to access, correct or delete your data, or to close your account. Order records are retained as required by Indian tax law.
+
+## Grievance officer
+
+Utkarsh Maurya, Bhadohi, Uttar Pradesh — step.tech.h@gmail.com. Complaints are acknowledged within 48 hours and resolved within 15 days.
+
+## Contact
+
+Questions about this policy: [step.tech.h@gmail.com](mailto:step.tech.h@gmail.com).`,
   },
   {
     slug: "terms-of-service",
-    title: "Terms of Service",
-    body: `## The agreement\n\nBy using sutaryarugs.in you agree to these terms. If you disagree with any part, please do not use the store.\n\n## Products\n\nOur products are handmade: dimensions may vary by up to 5%, and colours may vary slightly between screens and between dye lots. These variations are inherent to handcraft, not defects. Sample and placeholder products shown before launch are clearly marked and are not for sale.\n\n## Orders and pricing\n\nAll prices are in Indian Rupees and include applicable taxes unless stated otherwise. An order is a request to buy; the contract forms when we confirm the order or payment is verified. If an order cannot be fulfilled, it is cancelled and fully refunded.\n\n## Accounts\n\nYou are responsible for keeping your account credentials safe. We may suspend accounts used for fraud or abuse.\n\n## Liability\n\nOur liability for any claim relating to an order is limited to the amount paid for that order. Nothing in these terms limits rights you have under Indian consumer law.\n\n## Governing law\n\nThese terms are governed by the laws of India; disputes are subject to the courts of Uttar Pradesh.`,
+    title: "Terms & Conditions",
+    body: `## The agreement
+
+By using this store you agree to these terms. If you disagree with any part, please do not use it.
+
+## Products
+
+Our products are handmade: dimensions may vary by up to **5%**, and colours may vary slightly between screens and between dye lots. These variations are inherent to handcraft, not defects. Sample and placeholder products shown before launch are clearly marked and are not for sale.
+
+## Orders and pricing
+
+All prices are in Indian Rupees (₹) and include applicable taxes unless stated otherwise. An order is a request to buy; the contract forms when we confirm the order or your payment is verified. If an order cannot be fulfilled, it is cancelled and fully refunded. We may refuse or cancel orders that appear fraudulent, and prices listed in error may be corrected before dispatch.
+
+## Payments
+
+Online payments are collected by UPI through FamGateway and verified against the bank reference (UTR). Cash on Delivery is available on eligible orders. Refunds follow the [Refunds & Returns policy](/pages/refund-return-policy).
+
+## Delivery
+
+Delivery timelines follow the [Shipping & Delivery policy](/pages/shipping-delivery-policy). Risk in the goods passes to you on delivery; please inspect the parcel on arrival and report damage within 48 hours.
+
+## Accounts
+
+You are responsible for keeping your account credentials safe. We may suspend accounts used for fraud or abuse.
+
+## Acceptable use
+
+Do not attempt to disrupt the store, probe its security, scrape at scale, or place automated orders. Payment links are for your own order only.
+
+## Intellectual property
+
+All product photography, design and text on this site belong to Sutarya Rugs and may not be reproduced commercially without permission.
+
+## Liability
+
+Our liability for any claim relating to an order is limited to the amount paid for that order. Nothing in these terms limits rights you have under Indian consumer law.
+
+## Governing law
+
+These terms are governed by the laws of India; disputes are subject to the courts of Uttar Pradesh.
+
+## Contact
+
+[step.tech.h@gmail.com](mailto:step.tech.h@gmail.com) · Bhadohi, Uttar Pradesh, India`,
   },
   {
     slug: "site-map",
     title: "Site Map",
-    body: `## Collections\n\n- [All collections](/collections)\n- Handwoven Rugs · Handwoven Wool Rugs · Jute Rugs · Kilim Rugs · Playful Wool Rugs\n- Wooden Crafts · Brass Handicrafts · Wall Hanging · Kitchen & Dining\n\n## Shopping\n\n- [Search](/search) · [Your bag](/cart) · [Track an order](/track-order) · [Wishlist](/wishlist)\n- [Custom orders](/custom-order) · [Wholesale](/wholesale)\n\n## Account\n\n- [Sign in](/login) · [Create account](/signup) · [Order history](/account/orders)\n\n## Learn\n\n- [Journal](/blog) · [Craftsmanship](/pages/craftsmanship) · [Our story](/pages/our-story) · [FAQ](/pages/faq)\n\n## Policies\n\n- [Shipping & Delivery](/pages/shipping-delivery-policy) · [Refunds & Returns](/pages/refund-return-policy) · [Cancellation](/pages/cancellation-policy) · [Payment](/pages/payment-information) · [Privacy](/pages/privacy-policy) · [Terms](/pages/terms-of-service) · [Contact](/pages/contact)`,
+    body: `## Collections
+
+- [All collections](/collections)
+- Handwoven Rugs · Handwoven Wool Rugs · Jute Rugs · Kilim Rugs · Playful Wool Rugs
+- Wooden Crafts · Brass Handicrafts · Wall Hanging · Kitchen & Dining
+
+## Shopping
+
+- [Search](/search) · [Your bag](/cart) · [Track an order](/track-order) · [Wishlist](/wishlist)
+- [Custom orders](/custom-order) · [Wholesale](/wholesale)
+
+## Account
+
+- [Sign in](/login) · [Create account](/signup) · [Order history](/account/orders)
+
+## Learn
+
+- [Journal](/blog) · [About us](/pages/about-us) · [Our story](/pages/our-story) · [Craftsmanship](/pages/craftsmanship) · [FAQ](/pages/faq)
+
+## Policies
+
+- [Shipping & Delivery](/pages/shipping-delivery-policy) · [Refunds & Returns](/pages/refund-return-policy) · [Cancellation](/pages/cancellation-policy) · [Payment Information](/pages/payment-information) · [Privacy](/pages/privacy-policy) · [Terms & Conditions](/pages/terms-of-service) · [Contact](/pages/contact)`,
   },
 ];
 

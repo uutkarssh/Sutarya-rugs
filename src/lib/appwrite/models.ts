@@ -302,7 +302,7 @@ export type Order = {
   shippingPaise: number;
   discountPaise: number;
   totalPaise: number;
-  paymentMethod: "RAZORPAY" | "COD";
+  paymentMethod: "UPI" | "COD";
   paymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
   status:
     | "PENDING_PAYMENT"
@@ -335,7 +335,7 @@ export function mapOrder(r: TableRow): Order {
     shippingPaise: num(r.shippingPaise),
     discountPaise: num(r.discountPaise),
     totalPaise: num(r.totalPaise),
-    paymentMethod: r.paymentMethod === "COD" ? "COD" : "RAZORPAY",
+    paymentMethod: r.paymentMethod === "COD" ? "COD" : "UPI",
     paymentStatus: (["PENDING", "PAID", "FAILED", "REFUNDED"].includes(r.paymentStatus as string)
       ? r.paymentStatus
       : "PENDING") as Order["paymentStatus"],
@@ -380,14 +380,14 @@ export function mapOrderItem(r: TableRow): OrderItem {
   };
 }
 
-export type PaymentRecordStatus = "CREATED" | "AUTHORIZED" | "CAPTURED" | "FAILED" | "REFUNDED";
+export type PaymentRecordStatus = "CREATED" | "CAPTURED" | "FAILED" | "EXPIRED" | "REFUNDED";
 
 export type Payment = {
   id: string;
   orderId: string;
-  razorpayOrderId: string | null;
-  razorpayPaymentId: string | null;
-  signature: string | null;
+  famOrderId: string | null;
+  utr: string | null;
+  senderName: string | null;
   amountPaise: number;
   status: PaymentRecordStatus;
   rawPayload: Record<string, unknown> | null;
@@ -399,11 +399,11 @@ export function mapPayment(r: TableRow): Payment {
   return {
     id: r.$id,
     orderId: str(r.orderId),
-    razorpayOrderId: nstr(r.razorpayOrderId),
-    razorpayPaymentId: nstr(r.razorpayPaymentId),
-    signature: nstr(r.signature),
+    famOrderId: nstr(r.famOrderId),
+    utr: nstr(r.utr),
+    senderName: nstr(r.senderName),
     amountPaise: num(r.amountPaise),
-    status: (["CREATED", "AUTHORIZED", "CAPTURED", "FAILED", "REFUNDED"].includes(r.status as string)
+    status: (["CREATED", "CAPTURED", "FAILED", "EXPIRED", "REFUNDED"].includes(r.status as string)
       ? r.status
       : "CREATED") as PaymentRecordStatus,
     rawPayload: json<Record<string, unknown>>(r.rawPayload),

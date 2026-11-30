@@ -1,4 +1,4 @@
-# Sutarya Rugs — Deployment Guide (Vercel + Appwrite + Razorpay)
+# Sutarya Rugs — Deployment Guide (Vercel + Appwrite + FamGateway)
 
 This guide takes the repository from a GitHub push to a working production
 store, and explains exactly what works at each stage. It exists because the
@@ -9,6 +9,11 @@ configured). That is fixed — see "Why the first deploy failed" at the bottom.
 > **Backend change (Phase 9):** Supabase was replaced by
 > [Appwrite Cloud](https://appwrite.io) across the whole stack — auth,
 > database and storage. See `docs/PHASE-9.md` for the full migration report.
+>
+> **Payments change (Phase 10):** Razorpay was replaced by
+> [FamGateway](https://famgateway.in) — online payments are now UPI-only
+> (QR / UPI intent on a hosted page, bank-UTR-verified, webhook with
+> HMAC-SHA256 signatures).
 
 ---
 
@@ -19,7 +24,7 @@ configured). That is fixed — see "Why the first deploy failed" at the bottom.
 | GitHub | yes | Source code (this repo) |
 | Vercel | yes (Hobby) | Hosting, CI, previews |
 | Appwrite Cloud | yes (1 project, 1 database, 1 bucket) | Auth, TablesDB, file storage |
-| Razorpay | yes | Online payments (test + live keys) |
+| FamGateway | yes (0% fees) | Online UPI payments |
 | Resend | optional | Order confirmation emails (skipped if unset) |
 
 ---
@@ -70,7 +75,7 @@ Variables, Production + Preview):
 
 ```
 APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1
-APPWRITE_PROJECT_ID=<32-char project id>
+APPWRITE_PROJECT_ID=<20–32 hex char project id>
 APPWRITE_API_KEY=<standard_… key>
 NEXT_PUBLIC_SITE_URL=https://your-domain
 ```
@@ -99,17 +104,27 @@ attachments stay private and stream through the admin-only
 Redeploy on Vercel after setting the variables so `NEXT_PUBLIC_*` values
 are inlined.
 
-## 4. Razorpay (online payments)
+## 4. FamGateway (online UPI payments)
 
-1. razorpay.com → **Settings → API Keys** → generate test keys:
-   `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, public copy →
-   `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
-2. **Settings → Webhooks** → add
-   `https://YOUR-DOMAIN/api/webhooks/razorpay`, events
-   `payment.captured`, `payment.failed`; secret →
-   `RAZORPAY_WEBHOOK_SECRET`.
+1. famgateway.in → register → **Dashboard → Integrations**: connect your
+   payment gateway (FamPay Gmail with IMAP enabled, or Paytm for Business
+   with MID + UPI VPA). This is where customer money lands — the gateway
+   is non-custodial.
+2. **Dashboard → API Keys** → copy the key → set on Vercel:
+   `FAMGATEWAY_API_KEY=fam_…` (server-only secret).
+3. Recommended redundancy: **Dashboard → Webhooks** → add
+   `https://YOUR-DOMAIN/api/webhooks/famgateway`. Every order already
+   passes its own webhook URL at session creation, so the dashboard entry
+   is a backup, but add it anyway.
 
-Without Razorpay keys the store still works — checkout falls back to
+How the flow works for the customer: checkout → hosted FamGateway page
+(QR code + UPI intent buttons, live status) → after payment the customer is
+redirected to their order page, and the order is confirmed by the signed
+webhook and/or our server-to-server verification with an exact amount
+match. No public key exists; nothing payment-related is exposed to the
+browser.
+
+Without `FAMGATEWAY_API_KEY` the store still works — checkout falls back to
 Cash on Delivery only.
 
 ## 5. First admin

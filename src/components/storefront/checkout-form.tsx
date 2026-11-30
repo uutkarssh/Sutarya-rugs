@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { Banknote, CreditCard, Loader2, ShieldCheck } from "lucide-react";
+import { Banknote, Loader2, ShieldCheck, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -52,24 +52,18 @@ type Estimate = {
   unavailable: boolean;
 };
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
 export function CheckoutForm({
   prefill,
   codEnabled,
-  razorpayKeyId,
+  onlineEnabled,
 }: {
   prefill: { email: string; name: string; phone: string } | null;
   codEnabled: boolean;
-  razorpayKeyId: string | null;
+  onlineEnabled: boolean;
 }) {
   const router = useRouter();
   const { lines, hydrated } = useCart();
-  const [paymentMethod, setPaymentMethod] = React.useState<"RAZORPAY" | "COD">(razorpayKeyId ? "RAZORPAY" : "COD");
+  const [paymentMethod, setPaymentMethod] = React.useState<"UPI" | "COD">(onlineEnabled ? "UPI" : "COD");
   const [couponCode, setCouponCode] = React.useState("");
   const [estimate, setEstimate] = React.useState<Estimate | null>(null);
   const [estimating, setEstimating] = React.useState(false);
@@ -125,23 +119,12 @@ export function CheckoutForm({
     return () => clearTimeout(timer);
   }, [hydrated, lines, pincode, couponCode]);
 
-  function loadRazorpayScript(): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (window.Razorpay) return resolve(true);
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
-  }
-
   async function placeOrder(values: CheckoutFormValues) {
     if (lines.length === 0) {
       toast.error("Your bag is empty");
       return;
     }
-    if (paymentMethod === "RAZORPAY" && !razorpayKeyId) {
+    if (paymentMethod === "UPI" && !onlineEnabled) {
       toast.error("Online payment is not available right now. Please choose Cash on Delivery.");
       return;
     }
@@ -164,7 +147,7 @@ export function CheckoutForm({
         ok?: boolean;
         orderNumber?: string;
         error?: string;
-        razorpay?: { orderId: string; amount: number };
+        paymentUrl?: string | null;
       } = await res.json().catch(() => ({}));
 
       if (!res.ok || !json.ok || !json.orderNumber) {
@@ -179,54 +162,15 @@ export function CheckoutForm({
         return;
       }
 
-      // Online payment: open Razorpay Checkout.
-      const loaded = await loadRazorpayScript();
-      if (!loaded || !window.Razorpay || !json.razorpay) {
-        toast.error("Could not open the payment window. Your order is saved — retry payment from your order page.");
+      // UPI: the server created a FamGateway session — the hosted checkout
+      // page shows the QR / UPI intent and watches for the payment. No
+      // payment secrets ever reach the browser.
+      if (!json.paymentUrl) {
+        toast.error("Could not open the payment page. Your order is saved — retry payment from your order page.");
         router.push(`/order/${json.orderNumber}`);
         return;
       }
-
-      const rzp = new window.Razorpay({
-        key: razorpayKeyId,
-        amount: json.razorpay.amount,
-        currency: "INR",
-        name: "Sutarya Rugs",
-        description: `Order ${json.orderNumber}`,
-        order_id: json.razorpay.orderId,
-        prefill: { name: values.address.name, email: values.email, contact: values.phone },
-        theme: { color: "#141414" },
-        handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-          const verifyRes = await fetch("/api/checkout/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              orderNumber: json.orderNumber,
-              razorpayOrderId: response.razorpay_order_id,
-              razorpayPaymentId: response.razorpay_payment_id,
-              signature: response.razorpay_signature,
-            }),
-          });
-          const verify: { ok?: boolean; error?: string } = await verifyRes.json().catch(() => ({}));
-          if (verifyRes.ok && verify.ok) {
-            toast.success("Payment verified — order confirmed!");
-            router.push(`/order/${json.orderNumber}`);
-            router.refresh();
-          } else {
-            toast.error(verify.error ?? "Payment verification is pending. Your order page has the status.");
-            router.push(`/order/${json.orderNumber}`);
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            toast.info("Payment window closed", {
-              description: "Your order is saved. Complete the payment from your order page.",
-            });
-            router.push(`/order/${json.orderNumber}`);
-          },
-        },
-      });
-      rzp.open();
+      window.location.href = json.paymentUrl;
     } finally {
       setBusy(false);
     }
@@ -393,18 +337,18 @@ export function CheckoutForm({
             <CardContent>
               <RadioGroup
                 value={paymentMethod}
-                onValueChange={(v) => setPaymentMethod(v as "RAZORPAY" | "COD")}
+                onValueChange={(v) => setPaymentMethod(v as "UPI" | "COD")}
                 className="grid gap-3 sm:grid-cols-2"
               >
-                {razorpayKeyId && (
+                {onlineEnabled && (
                   <label className="flex min-h-20 cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-[[data-state=checked]]:border-primary">
-                    <RadioGroupItem value="RAZORPAY" className="mt-1" />
+                    <RadioGroupItem value="UPI" className="mt-1" />
                     <span>
                       <span className="flex items-center gap-2 text-sm font-semibold">
-                        <CreditCard className="size-4" aria-hidden="true" /> Pay online
+                        <Smartphone className="size-4" aria-hidden="true" /> Pay with UPI
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
-                        UPI, cards and netbanking via Razorpay. Secured by signature verification.
+                        Scan the QR or use any UPI app (PhonePe, Google Pay, Paytm). Verified automatically by the bank reference.
                       </span>
                     </span>
                   </label>

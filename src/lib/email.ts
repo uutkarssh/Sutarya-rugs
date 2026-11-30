@@ -13,7 +13,7 @@ export type OrderNotification = {
   email: string;
   totalPaise: number;
   itemCount: number;
-  paymentMethod: "RAZORPAY" | "COD";
+  paymentMethod: "UPI" | "COD";
   status: string;
 };
 
@@ -23,7 +23,7 @@ function renderText(n: OrderNotification): string {
     ``,
     `Order number: ${n.orderNumber}`,
     `Status: ${n.status}`,
-    `Payment: ${n.paymentMethod === "COD" ? "Cash on Delivery" : "Online (Razorpay)"}`,
+    `Payment: ${n.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online payment)"}`,
     `Items: ${n.itemCount}`,
     `Total: ₹${(n.totalPaise / 100).toLocaleString("en-IN")}`,
     ``,

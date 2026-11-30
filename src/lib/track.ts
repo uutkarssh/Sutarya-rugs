@@ -23,7 +23,7 @@ export type TrackedOrder = {
   orderNumber: string;
   status: string;
   paymentStatus: string;
-  paymentMethod: "RAZORPAY" | "COD";
+  paymentMethod: "UPI" | "COD";
   placedAt: string;
   courierName: string | null;
   trackingNumber: string | null;

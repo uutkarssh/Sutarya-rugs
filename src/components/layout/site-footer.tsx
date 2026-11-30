@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { COLLECTION_SEEDS } from "@/lib/constants";
+import { COLLECTION_SEEDS, SUPPORT_EMAIL } from "@/lib/constants";
 
 const HELP_LINKS = [
   { href: "/track-order", label: "Track Order" },
@@ -36,8 +36,8 @@ export function SiteFooter() {
             the carpet belt of India.
           </p>
           <p className="mt-4 text-sm text-muted-foreground">
-            <a href="mailto:hello@sutaryarugs.in" className="flex min-h-11 items-center underline-offset-4 hover:underline">
-              hello@sutaryarugs.in
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="flex min-h-11 items-center underline-offset-4 hover:underline">
+              {SUPPORT_EMAIL}
             </a>
           </p>
         </div>

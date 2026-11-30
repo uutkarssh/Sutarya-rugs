@@ -26,7 +26,7 @@ export function OrderActions({
 }: {
   orderId: string;
   currentStatus: OrderStatus;
-  paymentMethod: "RAZORPAY" | "COD";
+  paymentMethod: "UPI" | "COD";
   paymentStatus: string;
   courierName: string;
   trackingNumber: string;

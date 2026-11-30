@@ -7,6 +7,7 @@ import { getOrderByNumber } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
+import { UpiPaymentPanel } from "@/components/storefront/upi-payment-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +29,12 @@ export default async function OrderConfirmationPage({ params }: { params: Params
 
   const withRelations = await getOrderByNumber(orderNumber);
   if (!withRelations) notFound();
-  const { order, items } = withRelations;
+  const { order, items, payments } = withRelations;
+
+  // Latest open payment session for the live UPI panel.
+  const latestOpenPayment = [...payments]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .find((p) => p.famOrderId !== null) ?? null;
 
   // Access check: cookie (this browser placed the order) or ownership.
   const cookieStore = await cookies();
@@ -64,16 +70,29 @@ export default async function OrderConfirmationPage({ params }: { params: Params
             ? "Payment received — your order is confirmed."
             : order.paymentMethod === "COD"
               ? "Pay the courier when your order arrives."
-              : "Payment is pending. If you closed the payment window, it will update automatically once the payment is captured."}
+              : "Payment is pending. Complete it from the panel below — the status updates automatically once the bank confirms your UPI transfer."}
         </p>
         <div className="mt-4 flex justify-center gap-2">
           <Badge variant={order.status === "CANCELLED" ? "destructive" : "success"}>
             {ORDER_STATUS_LABELS[order.status]}
           </Badge>
           <Badge variant="secondary">
-            {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online payment"}
+            {order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online)"}
           </Badge>
         </div>
+      </div>
+
+      <div className="mt-6">
+        {order.paymentMethod === "UPI" &&
+          order.paymentStatus === "PENDING" &&
+          order.status === "PENDING_PAYMENT" &&
+          latestOpenPayment?.famOrderId && (
+            <UpiPaymentPanel
+              orderNumber={orderNumber}
+              famOrderId={latestOpenPayment.famOrderId}
+              hostedCheckoutUrl={`https://famgateway.in/pay.php?order_id=${encodeURIComponent(latestOpenPayment.famOrderId)}`}
+            />
+          )}
       </div>
 
       <div className="mt-10 grid gap-6 sm:grid-cols-2">

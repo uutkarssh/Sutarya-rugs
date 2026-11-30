@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { db } from "@/lib/db";
+import { ProductForm } from "@/components/admin/product-form";
+import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "New product" };
+
+export default async function NewProductPage() {
+  const collections = await db.collection.findMany({
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, name: true },
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">New product</h1>
+          <p className="text-sm text-muted-foreground">Create a product with at least one variant.</p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href="/admin/products">Back to products</Link>
+        </Button>
+      </div>
+      {collections.length === 0 ? (
+        <p className="rounded-card border border-dashed border-sand-deep bg-card p-8 text-sm text-muted-foreground">
+          Create a collection first — products live inside collections.
+        </p>
+      ) : (
+        <ProductForm collections={collections} />
+      )}
+    </div>
+  );
+}

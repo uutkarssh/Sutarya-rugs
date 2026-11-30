@@ -9,8 +9,11 @@ const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   {
+    // Service-role key guard (spec Section H): client directories must never
+    // import the service-role module. Server files are protected at BUILD
+    // time by the `server-only` package imported inside the module itself.
+    files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
     rules: {
-      // The service-role key must never reach client code (spec Section H).
       "no-restricted-imports": [
         "error",
         {

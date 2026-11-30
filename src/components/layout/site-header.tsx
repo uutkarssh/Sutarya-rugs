@@ -32,13 +32,12 @@ export function SiteHeader({ announcementText }: { announcementText: string }) {
 
       {/* Mobile / tablet: wordmark + search bar */}
       <div className="flex items-center gap-3 px-4 py-3 lg:hidden">
-        <Link href="/" className="shrink-0 font-display text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded-sm">
+        <Link href="/" className="flex min-h-11 shrink-0 items-center font-display text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded-sm">
           Sutarya<span className="text-terracotta">.</span>
         </Link>
         <Link
           href="/search"
           className="flex h-11 flex-1 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm text-muted-foreground transition-colors hover:border-ink/30 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          aria-label="Search products"
         >
           <Search className="size-4" aria-hidden="true" />
           <span className="truncate">Search rugs, kilims, crafts…</span>
@@ -60,7 +59,7 @@ export function SiteHeader({ announcementText }: { announcementText: string }) {
 
       {/* Desktop: wordmark + pills + search + bag */}
       <div className="hidden items-center justify-between gap-6 px-6 py-4 lg:flex">
-        <Link href="/" className="font-display text-xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded-sm">
+        <Link href="/" className="flex min-h-11 items-center font-display text-xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded-sm">
           Sutarya<span className="text-terracotta">.</span>
         </Link>
         <nav aria-label="Main navigation">
@@ -77,7 +76,6 @@ export function SiteHeader({ announcementText }: { announcementText: string }) {
         <div className="flex items-center gap-2">
           <Link
             href="/search"
-            aria-label="Search"
             className="flex size-11 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Search className="size-5" aria-hidden="true" />

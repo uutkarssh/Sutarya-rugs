@@ -63,7 +63,7 @@ export default async function HomePage() {
       <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:pt-14">
         <div className="grid items-center gap-8 lg:grid-cols-2">
           <div className="space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta-deep">
               Bhadohi · Uttar Pradesh
             </p>
             <h1 className="font-display text-hero font-medium leading-[1.05] tracking-tight">
@@ -147,7 +147,7 @@ export default async function HomePage() {
       <section aria-label="Our craftsmanship" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:mt-24">
         <div className="grid items-center gap-8 rounded-card border border-border/60 bg-card p-6 sm:p-10 lg:grid-cols-2">
           <div className="space-y-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">Made in Bhadohi</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta-deep">Made in Bhadohi</p>
             <h2 className="font-display text-title font-medium tracking-tight">
               A weaving town, five generations deep.
             </h2>

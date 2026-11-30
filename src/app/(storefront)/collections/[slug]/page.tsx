@@ -53,7 +53,7 @@ export default async function CollectionPage({
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
       {/* Heading + description (spec: big light heading, short description) */}
       <header className="max-w-2xl space-y-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta-deep">
           {collection.group === "RUGS" ? "Rugs" : "Handicrafts"}
         </p>
         <h1 className="font-display text-display font-medium tracking-tight">{collection.name}</h1>

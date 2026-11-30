@@ -90,7 +90,7 @@ export function ForgotPasswordForm() {
           </form>
         </Form>
         <p className="text-center text-sm text-muted-foreground">
-          <Link href="/login" className="underline-offset-4 hover:underline">
+          <Link href="/login" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
             Back to sign in
           </Link>
         </p>

@@ -63,7 +63,7 @@ export default async function OrderConfirmationPage({ params }: { params: Params
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:py-12">
       <div className="text-center">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta-deep">
           {order.status === "CONFIRMED" || order.status === "PENDING_PAYMENT" ? "Thank you!" : "Order"}
         </p>
         <h1 className="mt-2 font-display text-title font-medium tracking-tight sm:text-display">{orderNumber}</h1>

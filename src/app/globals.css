@@ -32,6 +32,7 @@
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-terracotta: var(--terracotta);
+  --color-terracotta-deep: var(--terracotta-deep);
   --color-terracotta-foreground: var(--terracotta-foreground);
   --color-terracotta-soft: var(--terracotta-soft);
   --color-sand: var(--sand);
@@ -84,6 +85,7 @@
   --ink: #141414;
   --ink-soft: #55524b;
   --terracotta: #c4562d;        /* single accent, used sparingly */
+  --terracotta-deep: #9c4420;    /* AA-safe terracotta for small text on bg */
   --terracotta-foreground: #ffffff;
   --terracotta-soft: #f6e8e1;   /* badge / sale tag tint */
   --sand: #e3ded4;              /* image panel tint */

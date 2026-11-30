@@ -66,7 +66,7 @@ export function CollectionToolbar({
         {/* Mobile: bottom sheet */}
         <Drawer>
           <DrawerTrigger asChild>
-            <Button variant="outline" size="sm" className="md:hidden">
+            <Button variant="outline" className="md:hidden">
               <SlidersHorizontal className="size-4" aria-hidden="true" />
               Filters
               {activeCount > 0 && (
@@ -87,7 +87,7 @@ export function CollectionToolbar({
         {/* Tablet: slide-over */}
         <Sheet>
           <SheetTrigger asChild>
-            <Button variant="outline" size="sm" className="hidden md:inline-flex lg:hidden">
+            <Button variant="outline" className="hidden md:inline-flex lg:hidden">
               <SlidersHorizontal className="size-4" aria-hidden="true" />
               Filters
               {activeCount > 0 && (
@@ -106,7 +106,7 @@ export function CollectionToolbar({
         </Sheet>
 
         <Select value={state.sort} onValueChange={setSort}>
-          <SelectTrigger className="h-9 w-44" aria-label="Sort products">
+          <SelectTrigger className="h-11 w-44" aria-label="Sort products">
             <SelectValue placeholder="Sort" />
           </SelectTrigger>
           <SelectContent>

@@ -36,7 +36,7 @@ export function AddToCartButton({
       }}
       className={
         className ??
-        "flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-all hover:scale-105 disabled:pointer-events-none disabled:opacity-30 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        "flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-all hover:scale-105 disabled:pointer-events-none disabled:opacity-30 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       }
     >
       <Plus className="size-4" aria-hidden="true" />

@@ -37,7 +37,7 @@ function renderText(n: OrderNotification): string {
 export async function notifyOrder(notification: OrderNotification): Promise<void> {
   const config = getResendConfig();
   if (!config) {
-    console.info(`[notifyOrder] email disabled (RESEND_API_KEY not set). Order ${notification.orderNumber} for ${notification.email}, total ${notification.totalPaise}p.`);
+    console.info(`[notifyOrder] email disabled (RESEND_API_KEY not set). Order ${notification.orderNumber}, total ${notification.totalPaise}p.`);
     return;
   }
 

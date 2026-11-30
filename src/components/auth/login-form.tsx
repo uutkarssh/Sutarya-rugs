@@ -127,12 +127,12 @@ export function LoginForm() {
 
         <p className="text-center text-sm text-muted-foreground">
           New here?{" "}
-          <Link href="/signup" className="font-medium text-foreground underline-offset-4 hover:underline">
+          <Link href="/signup" className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:underline">
             Create an account
           </Link>
         </p>
         <p className="text-center text-sm text-muted-foreground">
-          <Link href="/forgot-password" className="underline-offset-4 hover:underline">
+          <Link href="/forgot-password" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
             Forgot your password?
           </Link>
         </p>

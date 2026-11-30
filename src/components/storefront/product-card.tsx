@@ -41,7 +41,6 @@ export function ProductCard({ product, priority = false }: { product: ProductCar
       <Link
         href={`/products/${product.slug}`}
         className="block rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2"
-        aria-label={`${product.name} — ${product.inStock ? "view product" : "out of stock"}`}
       >
         <div className="image-panel relative aspect-square overflow-hidden rounded-t-card">
           <Image
@@ -66,8 +65,8 @@ export function ProductCard({ product, priority = false }: { product: ProductCar
             </span>
           )}
         </div>
-        <div className="space-y-1 p-4 pr-12">
-          <h3 className="line-clamp-2 font-display text-sm font-semibold sm:text-base">{product.name}</h3>
+        <div className="space-y-1 p-4 pr-14">
+          <p className="line-clamp-2 font-display text-sm font-semibold sm:text-base">{product.name}</p>
           <p className="truncate text-xs text-muted-foreground">{product.meta}</p>
           <div className="flex items-baseline gap-2 pt-1">
             <span className="text-sm font-semibold sm:text-base">{formatPaise(product.minPricePaise)}</span>

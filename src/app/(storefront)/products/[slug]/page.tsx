@@ -152,12 +152,12 @@ export default async function ProductPage({ params }: { params: Params }) {
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-1.5">
-          <li><Link href="/" className="hover:underline underline-offset-4">Home</Link></li>
+          <li><Link href="/" className="flex min-h-11 items-center hover:underline underline-offset-4">Home</Link></li>
           <li aria-hidden="true">/</li>
-          <li><Link href="/collections" className="hover:underline underline-offset-4">Collections</Link></li>
+          <li><Link href="/collections" className="flex min-h-11 items-center hover:underline underline-offset-4">Collections</Link></li>
           <li aria-hidden="true">/</li>
           <li>
-            <Link href={`/collections/${product.collection.slug}`} className="hover:underline underline-offset-4">
+            <Link href={`/collections/${product.collection.slug}`} className="flex min-h-11 items-center hover:underline underline-offset-4">
               {product.collection.name}
             </Link>
           </li>

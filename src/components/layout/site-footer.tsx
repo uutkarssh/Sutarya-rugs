@@ -36,7 +36,7 @@ export function SiteFooter() {
             the carpet belt of India.
           </p>
           <p className="mt-4 text-sm text-muted-foreground">
-            <a href="mailto:hello@sutaryarugs.in" className="underline-offset-4 hover:underline">
+            <a href="mailto:hello@sutaryarugs.in" className="flex min-h-11 items-center underline-offset-4 hover:underline">
               hello@sutaryarugs.in
             </a>
           </p>
@@ -47,7 +47,7 @@ export function SiteFooter() {
           <ul className="mt-3 space-y-2">
             {rugs.map((c) => (
               <li key={c.slug}>
-                <Link href={`/collections/${c.slug}`} className="text-sm text-foreground/80 underline-offset-4 hover:underline">
+                <Link href={`/collections/${c.slug}`} className="flex min-h-11 items-center text-sm text-foreground/80 underline-offset-4 hover:underline">
                   {c.name}
                 </Link>
               </li>
@@ -60,7 +60,7 @@ export function SiteFooter() {
           <ul className="mt-3 space-y-2">
             {handicrafts.map((c) => (
               <li key={c.slug}>
-                <Link href={`/collections/${c.slug}`} className="text-sm text-foreground/80 underline-offset-4 hover:underline">
+                <Link href={`/collections/${c.slug}`} className="flex min-h-11 items-center text-sm text-foreground/80 underline-offset-4 hover:underline">
                   {c.name}
                 </Link>
               </li>
@@ -74,7 +74,7 @@ export function SiteFooter() {
             <ul className="mt-3 space-y-2">
               {HELP_LINKS.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="text-sm text-foreground/80 underline-offset-4 hover:underline">
+                  <Link href={l.href} className="flex min-h-11 items-center text-sm text-foreground/80 underline-offset-4 hover:underline">
                     {l.label}
                   </Link>
                 </li>
@@ -86,7 +86,7 @@ export function SiteFooter() {
             <ul className="mt-3 space-y-2">
               {POLICY_LINKS.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="text-sm text-foreground/80 underline-offset-4 hover:underline">
+                  <Link href={l.href} className="flex min-h-11 items-center text-sm text-foreground/80 underline-offset-4 hover:underline">
                     {l.label}
                   </Link>
                 </li>

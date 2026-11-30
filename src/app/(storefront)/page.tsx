@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { ArrowRight, Leaf, RefreshCcw, ShieldCheck, Truck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -7,22 +8,57 @@ import { Button } from "@/components/ui/button";
 import { CollectionTile } from "@/components/storefront/collection-tile";
 import { ProductCard } from "@/components/storefront/product-card";
 import { SectionHeading } from "@/components/storefront/section-heading";
-import { COLLECTION_SEEDS } from "@/lib/constants";
-import { sampleCatalog } from "@/lib/catalog-view";
+import { getCollections, getLatestBlogPosts, listCatalogProducts } from "@/lib/catalog-data";
+import { SITE_NAME } from "@/lib/constants";
+import { siteUrl } from "@/lib/site";
 
-/**
- * Home (spec Section I): hero, nine collection tiles, featured + new arrivals,
- * "Made in Bhadohi" craftsmanship section, trust strip, custom-order CTA and
- * latest posts (posts render once the blog is seeded — Phase 7).
- * Phase 1: static preview over clearly-marked SAMPLE data.
- */
-export default function HomePage() {
-  const all = sampleCatalog();
-  const featured = all.filter((p) => p.badge === "Bestseller" || p.badge === "Handwoven").slice(0, 4);
-  const newArrivals = all.slice(-4);
+// ISR: catalogue pages regenerate on admin changes (revalidatePath) and at
+// most every 5 minutes on a timer.
+export const revalidate = 300;
+
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Sutarya Rugs — Handwoven Rugs & Handicrafts from Bhadohi",
+    description:
+      "Handwoven and hand-knotted rugs, kilims, jute rugs and handicrafts from weaver families in Bhadohi, Uttar Pradesh. Free shipping across India.",
+    alternates: { canonical: "/" },
+  };
+}
+
+export default async function HomePage() {
+  const [collections, allProducts, posts] = await Promise.all([
+    getCollections(),
+    listCatalogProducts(),
+    getLatestBlogPosts(3),
+  ]);
+
+  const featured = allProducts.filter((p) => p.badge === "Bestseller" || p.badge === "Handwoven").slice(0, 4);
+  const featuredFallback = featured.length >= 4 ? featured : allProducts.slice(0, 4);
+  const newArrivals = [...allProducts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
+
+  const organizationJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: SITE_NAME,
+    url: siteUrl,
+    logo: `${siteUrl}/brand/og-default.png`,
+    description: "Handwoven rugs, kilims, jute rugs and handicrafts from Bhadohi, Uttar Pradesh, India.",
+    address: {
+      "@type": "PostalAddress",
+      addressLocality: "Bhadohi",
+      addressRegion: "Uttar Pradesh",
+      addressCountry: "IN",
+    },
+  };
 
   return (
     <>
+      <script
+        type="application/ld+json"
+        // Static, server-generated JSON-LD — no user input.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
+      />
+
       {/* Hero */}
       <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:pt-14">
         <div className="grid items-center gap-8 lg:grid-cols-2">
@@ -51,7 +87,7 @@ export default function HomePage() {
           <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card border border-border/60">
             <Image
               src="/samples/hero.png"
-              alt="Sample hero image — handwoven rug texture (sample data)"
+              alt="Handwoven rug texture — sample image (sample data)"
               fill
               priority
               sizes="(max-width: 1023px) 100vw, 50vw"
@@ -66,16 +102,21 @@ export default function HomePage() {
       <section aria-label="Shop by collection" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
         <SectionHeading
           title="Shop by collection"
-          description="Nine curated collections — rugs of every weave, and handicrafts from the same artisan network."
+          description="Curated collections — rugs of every weave, and handicrafts from the same artisan network."
         />
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {COLLECTION_SEEDS.slice(0, 5).map((c, i) => (
-            <CollectionTile key={c.slug} collection={c} priority={i < 2} />
+          {collections.slice(0, 5).map((c, i) => (
+            <CollectionTile
+              key={c.slug}
+              collection={{ ...c, group: c.group }}
+              imageUrl={c.imageUrl ?? undefined}
+              priority={i < 2}
+            />
           ))}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          {COLLECTION_SEEDS.slice(5).map((c) => (
-            <CollectionTile key={c.slug} collection={c} />
+          {collections.slice(5, 9).map((c) => (
+            <CollectionTile key={c.slug} collection={{ ...c, group: c.group }} imageUrl={c.imageUrl ?? undefined} />
           ))}
           <Link
             href="/collections"
@@ -96,7 +137,7 @@ export default function HomePage() {
           </Link>
         </div>
         <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-          {featured.map((p, i) => (
+          {featuredFallback.map((p, i) => (
             <ProductCard key={p.slug} product={p} priority={i < 2} />
           ))}
         </div>
@@ -122,7 +163,7 @@ export default function HomePage() {
           <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card">
             <Image
               src="/samples/collection-handwoven-wool-rugs.png"
-              alt="Sample image — handwoven wool rug detail (sample data)"
+              alt="Handwoven wool rug detail — sample image (sample data)"
               fill
               sizes="(max-width: 1023px) 100vw, 50vw"
               className="object-cover"
@@ -133,7 +174,7 @@ export default function HomePage() {
 
       {/* New arrivals */}
       <section aria-label="New arrivals" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
-        <SectionHeading title="New arrivals" description="Fresh off the loom, added this month." />
+        <SectionHeading title="New arrivals" description="Fresh off the loom, added recently." />
         <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
           {newArrivals.map((p) => (
             <ProductCard key={p.slug} product={p} />
@@ -146,7 +187,7 @@ export default function HomePage() {
         <div className="grid gap-4 rounded-card border border-border/60 bg-card p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
           {[
             { icon: Leaf, title: "Handwoven", text: "Every rug is woven by hand — no power looms." },
-            { icon: Truck, title: "Free shipping", text: "On all orders above ₹4,999, across India." },
+            { icon: Truck, title: "Free shipping", text: "Across India on orders above ₹4,999." },
             { icon: RefreshCcw, title: "Easy returns", text: "7-day returns on undamaged rugs." },
             { icon: ShieldCheck, title: "Secure payment", text: "UPI, cards and netbanking via Razorpay." },
           ].map((item) => (
@@ -163,8 +204,37 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Journal */}
+      {posts.length > 0 && (
+        <section aria-label="From the journal" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
+          <div className="flex items-end justify-between gap-4">
+            <SectionHeading title="From the journal" description="Notes on weaving, care and craft." />
+            <Link href="/blog" className="hidden shrink-0 text-sm font-medium underline-offset-4 hover:underline sm:block">
+              All posts
+            </Link>
+          </div>
+          <div className="mt-8 grid gap-4 sm:grid-cols-3">
+            {posts.map((post) => (
+              <Link
+                key={post.slug}
+                href={`/blog/${post.slug}`}
+                className="group rounded-card border border-border/60 bg-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 card-lift"
+              >
+                <p className="text-xs text-muted-foreground">
+                  {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""}
+                </p>
+                <h3 className="mt-2 font-display text-base font-semibold leading-snug group-hover:underline underline-offset-4">
+                  {post.title}
+                </h3>
+                {post.excerpt && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{post.excerpt}</p>}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Custom order CTA */}
-      <section className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:mt-24">
+      <section className="mx-auto mt-16 max-w-7xl px-4 pb-4 sm:px-6 lg:mt-24">
         <div className="flex flex-col items-center gap-5 rounded-card bg-primary px-6 py-12 text-center text-primary-foreground sm:py-16">
           <h2 className="max-w-xl font-display text-title font-medium tracking-tight sm:text-display">
             Dreaming of a size or colour we don&rsquo;t stock?

@@ -1,10 +1,24 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import type { CollectionSeed } from "@/lib/constants";
+import type { CollectionGroup } from "@/lib/constants";
 
 /** Collection tile used on the home page and /collections. */
-export function CollectionTile({ collection, imageUrl, priority = false }: { collection: CollectionSeed; imageUrl?: string; priority?: boolean }) {
+export function CollectionTile({
+  collection,
+  imageUrl,
+  priority = false,
+}: {
+  collection: {
+    name: string;
+    slug: string;
+    group: CollectionGroup;
+    description?: string | null;
+    sortOrder?: number;
+  };
+  imageUrl?: string;
+  priority?: boolean;
+}) {
   const src = imageUrl ?? `/samples/collection-${collection.slug}.png`;
   return (
     <Link

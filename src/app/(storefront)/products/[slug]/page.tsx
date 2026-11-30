@@ -9,45 +9,48 @@ import { ProductCard } from "@/components/storefront/product-card";
 import { SectionHeading } from "@/components/storefront/section-heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { sampleCatalog } from "@/lib/catalog-view";
-import { WEAVE_TYPE_LABELS } from "@/lib/constants";
-import { SAMPLE_PRODUCTS } from "@/lib/sample-data";
+import { getProductBySlug, listCatalogProducts } from "@/lib/catalog-data";
+import { getStoreSettings } from "@/lib/settings";
+import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 
 type Params = Promise<{ slug: string }>;
 
-export function generateStaticParams() {
-  return SAMPLE_PRODUCTS.map((p) => ({ slug: p.slug }));
+export const revalidate = 300;
+
+export async function generateStaticParams() {
+  const { getAllProductSlugs } = await import("@/lib/catalog-data");
+  const slugs = await getAllProductSlugs();
+  return slugs.map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { slug } = await params;
-  const product = SAMPLE_PRODUCTS.find((p) => p.slug === slug);
+  const product = await getProductBySlug(slug);
   if (!product) return { title: "Product not found" };
+  const description = product.seoDescription ?? product.shortDescription ?? undefined;
   return {
-    title: product.name,
-    description: product.shortDescription,
+    title: product.seoTitle ?? product.name,
+    description,
     alternates: { canonical: `/products/${product.slug}` },
     openGraph: {
-      title: product.name,
-      description: product.shortDescription,
-      images: [{ url: product.images[0].file, alt: product.images[0].alt }],
+      title: product.seoTitle ?? product.name,
+      description,
+      images: product.images[0] ? [{ url: product.images[0].url, alt: product.images[0].alt }] : undefined,
     },
   };
 }
 
 export default async function ProductPage({ params }: { params: Params }) {
   const { slug } = await params;
-  const product = SAMPLE_PRODUCTS.find((p) => p.slug === slug);
-  if (!product) notFound();
+  const [product, settings] = await Promise.all([getProductBySlug(slug), getStoreSettings()]);
+  if (!product || product.variants.length === 0) notFound();
 
-  const collection = product.collectionSlug;
-  const related = sampleCatalog(collection)
+  const related = (await listCatalogProducts(product.collection.slug))
     .filter((p) => p.slug !== product.slug)
     .slice(0, 4);
 
-  const whatsappNumber = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? null;
+  const whatsappNumber = settings.store.whatsappNumber ?? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? null;
   const whatsappHref =
     whatsappNumber && /^\d{10,15}$/.test(whatsappNumber)
       ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
@@ -56,15 +59,57 @@ export default async function ProductPage({ params }: { params: Params }) {
       : null;
 
   const specs: [string, string][] = [
-    ["Material", product.material],
-    ["Weave", WEAVE_TYPE_LABELS[product.weaveType]],
-    ["Origin", product.origin],
-    ["Colours", product.colors.join(", ")],
-    ["Weight", product.weightGrams >= 1000 ? `${(product.weightGrams / 1000).toFixed(1)} kg` : `${product.weightGrams} g`],
+    ["Material", product.material ?? "—"],
+    ["Weave", product.weaveLabel],
+    ["Origin", product.origin ?? "—"],
+    ["Colours", product.colors.length > 0 ? product.colors.join(", ") : "—"],
+    [
+      "Weight",
+      product.weightGrams >= 1000 ? `${(product.weightGrams / 1000).toFixed(1)} kg` : product.weightGrams > 0 ? `${product.weightGrams} g` : "—",
+    ],
   ];
+
+  // JSON-LD: Product + BreadcrumbList (spec Section I — SEO).
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description: product.shortDescription ?? product.description ?? undefined,
+    image: product.images.map((i) => (i.url.startsWith("http") ? i.url : `${siteUrl}${i.url}`)),
+    brand: { "@type": "Brand", name: "Sutarya Rugs" },
+    material: product.material ?? undefined,
+    offers: {
+      "@type": "AggregateOffer",
+      priceCurrency: "INR",
+      lowPrice: (Math.min(...product.variants.map((v) => v.pricePaise)) / 100).toFixed(2),
+      highPrice: (Math.max(...product.variants.map((v) => v.pricePaise)) / 100).toFixed(2),
+      offerCount: product.variants.length,
+      availability: product.variants.some((v) => v.stock > 0)
+        ? "https://schema.org/InStock"
+        : "https://schema.org/OutOfStock",
+    },
+  };
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: siteUrl },
+      { "@type": "ListItem", position: 2, name: "Collections", item: `${siteUrl}/collections` },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: product.collection.name,
+        item: `${siteUrl}/collections/${product.collection.slug}`,
+      },
+      { "@type": "ListItem", position: 4, name: product.name, item: `${siteUrl}/products/${product.slug}` },
+    ],
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="text-xs text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-1.5">
@@ -73,8 +118,8 @@ export default async function ProductPage({ params }: { params: Params }) {
           <li><Link href="/collections" className="hover:underline underline-offset-4">Collections</Link></li>
           <li aria-hidden="true">/</li>
           <li>
-            <Link href={`/collections/${collection}`} className="hover:underline underline-offset-4">
-              {collection.replace(/-/g, " ")}
+            <Link href={`/collections/${product.collection.slug}`} className="hover:underline underline-offset-4">
+              {product.collection.name}
             </Link>
           </li>
           <li aria-hidden="true">/</li>
@@ -84,7 +129,11 @@ export default async function ProductPage({ params }: { params: Params }) {
 
       <div className="mt-6 grid gap-10 lg:grid-cols-2">
         <ProductGallery
-          images={product.images.map((i) => ({ url: i.file, alt: i.alt }))}
+          images={
+            product.images.length > 0
+              ? product.images
+              : [{ url: "/brand/placeholder-tile.png", alt: `${product.name} (no image yet)` }]
+          }
           productName={product.name}
         />
 
@@ -92,18 +141,18 @@ export default async function ProductPage({ params }: { params: Params }) {
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
               {product.isNew && <Badge variant="terracotta">New</Badge>}
-              {(product.weaveType === "HAND_KNOTTED" || product.weaveType === "HANDWOVEN") && (
-                <Badge variant="secondary">Handwoven</Badge>
-              )}
+              {product.isFeatured && <Badge variant="secondary">Featured</Badge>}
             </div>
             <h1 className="font-display text-title font-medium tracking-tight sm:text-display">{product.name}</h1>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{product.shortDescription}</p>
+            {product.shortDescription && (
+              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{product.shortDescription}</p>
+            )}
           </div>
 
           <PurchasePanel
             productSlug={product.slug}
             productName={product.name}
-            imageUrl={product.images[0].file}
+            imageUrl={product.images[0]?.url ?? "/brand/placeholder-tile.png"}
             variants={product.variants.map((v) => ({
               sku: v.sku,
               label: v.label,
@@ -125,7 +174,7 @@ export default async function ProductPage({ params }: { params: Params }) {
           <div className="grid gap-3 rounded-card border border-border/60 bg-card p-5 text-sm sm:grid-cols-2">
             <p className="flex items-start gap-2 text-muted-foreground">
               <Truck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              Free shipping above ₹4,999 · dispatched in 3–5 working days
+              Free shipping above {formatPaise(settings.shipping.freeThresholdPaise)} · dispatched in 3–5 working days
             </p>
             <p className="flex items-start gap-2 text-muted-foreground">
               <RefreshCcw className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -139,10 +188,14 @@ export default async function ProductPage({ params }: { params: Params }) {
       <div className="mt-14 grid gap-10 lg:grid-cols-2">
         <section aria-labelledby="description-heading" className="space-y-3">
           <h2 id="description-heading" className="font-display text-xl font-semibold">Description</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{product.description}</p>
-          <Separator className="my-4" />
-          <h3 className="text-sm font-semibold">Care instructions</h3>
-          <p className="text-sm leading-relaxed text-muted-foreground">{product.careInstructions}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{product.description ?? product.shortDescription}</p>
+          {product.careInstructions && (
+            <>
+              <div className="h-px bg-border" />
+              <h3 className="pt-2 text-sm font-semibold">Care instructions</h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">{product.careInstructions}</p>
+            </>
+          )}
         </section>
 
         <section aria-labelledby="specs-heading">
@@ -170,7 +223,7 @@ export default async function ProductPage({ params }: { params: Params }) {
       {/* Related products */}
       {related.length > 0 && (
         <section aria-label="Related products" className="mt-16">
-          <SectionHeading title="You may also like" description={`More from our ${collection.replace(/-/g, " ")} collection.`} />
+          <SectionHeading title="You may also like" description={`More from our ${product.collection.name} collection.`} />
           <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
             {related.map((p) => (
               <ProductCard key={p.slug} product={p} />

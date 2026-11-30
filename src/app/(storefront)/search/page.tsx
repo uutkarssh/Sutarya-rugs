@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { ProductCard } from "@/components/storefront/product-card";
 import { SearchBox } from "@/components/storefront/search-box";
-import { sampleCatalog } from "@/lib/catalog-view";
+import { searchCatalog } from "@/lib/catalog-data";
 
 export const metadata: Metadata = {
   title: "Search",
@@ -13,19 +13,11 @@ export const metadata: Metadata = {
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-function searchProducts(query: string) {
-  const q = query.toLowerCase();
-  return sampleCatalog().filter((p) => {
-    const haystack = [p.name, p.meta, p.material, p.collectionSlug.replace(/-/g, " "), ...p.colors].join(" ").toLowerCase();
-    return q.split(/\s+/).every((token) => haystack.includes(token));
-  });
-}
-
 export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const raw = sp.q;
   const query = (Array.isArray(raw) ? raw[0] : raw ?? "").trim();
-  const results = query.length >= 2 ? searchProducts(query) : [];
+  const results = query.length >= 2 ? await searchCatalog(query) : [];
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">

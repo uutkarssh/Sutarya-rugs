@@ -10,10 +10,12 @@ import { SectionHeading } from "@/components/storefront/section-heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WishlistToggle } from "@/components/storefront/wishlist-toggle";
+import { ReviewForm } from "@/components/storefront/review-form";
 import { getWishlistState } from "@/actions/storefront/wishlist";
 import { getSessionUser } from "@/lib/auth/session";
 import { getProductBySlug, listCatalogProducts } from "@/lib/catalog-data";
 import { getStoreSettings } from "@/lib/settings";
+import { db } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 
@@ -56,6 +58,32 @@ export default async function ProductPage({ params }: { params: Params }) {
   if (!product || product.variants.length === 0) notFound();
   const wishlistedIds = await getWishlistState([product.id]);
   const wishlisted = wishlistedIds.includes(product.id);
+
+  // Reviews: approved reviews always shown; submission open to verified
+  // buyers (delivered order containing this product, no existing review).
+  const reviews = await db.review.findMany({
+    where: { productId: product.id, status: "APPROVED" },
+    orderBy: { createdAt: "desc" },
+    include: { profile: { select: { name: true } } },
+  });
+  let canReview = false;
+  let alreadyReviewed = false;
+  if (sessionUser) {
+    alreadyReviewed = await db.review.findUnique({
+      where: { profileId_productId: { profileId: sessionUser.id, productId: product.id } },
+      select: { id: true },
+    }).then(Boolean);
+    if (!alreadyReviewed) {
+      canReview = await db.order.findFirst({
+        where: {
+          profileId: sessionUser.id,
+          status: "DELIVERED",
+          items: { some: { variant: { productId: product.id } } },
+        },
+        select: { id: true },
+      }).then(Boolean);
+    }
+  }
 
   const related = (await listCatalogProducts(product.collection.slug))
     .filter((p) => p.slug !== product.slug)
@@ -238,6 +266,53 @@ export default async function ProductPage({ params }: { params: Params }) {
           </table>
         </section>
       </div>
+
+      {/* Reviews */}
+      <section aria-labelledby="reviews-heading" className="mt-14 grid gap-8 lg:grid-cols-2">
+        <div>
+          <h2 id="reviews-heading" className="font-display text-xl font-semibold">
+            Reviews {reviews.length > 0 && <span className="text-sm font-normal text-muted-foreground">({reviews.length})</span>}
+          </h2>
+          {reviews.length === 0 ? (
+            <p className="mt-4 text-sm text-muted-foreground">No reviews yet — be the first once your rug arrives.</p>
+          ) : (
+            <ul className="mt-4 space-y-5">
+              {reviews.map((review) => (
+                <li key={review.id} className="rounded-card border border-border/60 bg-card p-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-terracotta" aria-label={`${review.rating} out of 5 stars`}>
+                      {"★".repeat(review.rating)}
+                      <span className="text-muted-foreground/40">{"★".repeat(5 - review.rating)}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {review.profile?.name ?? "Verified buyer"} · {new Date(review.createdAt).toLocaleDateString("en-IN")}
+                    </span>
+                  </div>
+                  {review.title && <p className="mt-2 font-medium">{review.title}</p>}
+                  {review.body && <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{review.body}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h2 className="font-display text-xl font-semibold">Write a review</h2>
+          <div className="mt-4">
+            {alreadyReviewed ? (
+              <p className="rounded-card border border-dashed border-sand-deep bg-card p-5 text-sm text-muted-foreground">
+                You have already reviewed this product — thank you!
+              </p>
+            ) : canReview ? (
+              <ReviewForm productId={product.id} signedIn />
+            ) : (
+              <p className="rounded-card border border-dashed border-sand-deep bg-card p-5 text-sm text-muted-foreground">
+                Reviews open for buyers once their order is delivered. If you bought this rug as a guest, sign in with the
+                email you used at checkout to unlock your review.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Related products */}
       {related.length > 0 && (

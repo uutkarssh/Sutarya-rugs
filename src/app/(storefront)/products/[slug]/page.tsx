@@ -9,6 +9,9 @@ import { ProductCard } from "@/components/storefront/product-card";
 import { SectionHeading } from "@/components/storefront/section-heading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { WishlistToggle } from "@/components/storefront/wishlist-toggle";
+import { getWishlistState } from "@/actions/storefront/wishlist";
+import { getSessionUser } from "@/lib/auth/session";
 import { getProductBySlug, listCatalogProducts } from "@/lib/catalog-data";
 import { getStoreSettings } from "@/lib/settings";
 import { formatPaise } from "@/lib/money";
@@ -27,7 +30,9 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { slug } = await params;
   const product = await getProductBySlug(slug);
-  if (!product) return { title: "Product not found" };
+  // notFound() here (before streaming) yields a true 404 status for unknown
+  // product slugs — important for SEO (no soft-404s).
+  if (!product) notFound();
   const description = product.seoDescription ?? product.shortDescription ?? undefined;
   return {
     title: product.seoTitle ?? product.name,
@@ -43,8 +48,14 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function ProductPage({ params }: { params: Params }) {
   const { slug } = await params;
-  const [product, settings] = await Promise.all([getProductBySlug(slug), getStoreSettings()]);
+  const [product, settings, sessionUser] = await Promise.all([
+    getProductBySlug(slug),
+    getStoreSettings(),
+    getSessionUser(),
+  ]);
   if (!product || product.variants.length === 0) notFound();
+  const wishlistedIds = await getWishlistState([product.id]);
+  const wishlisted = wishlistedIds.includes(product.id);
 
   const related = (await listCatalogProducts(product.collection.slug))
     .filter((p) => p.slug !== product.slug)
@@ -162,14 +173,22 @@ export default async function ProductPage({ params }: { params: Params }) {
             }))}
           />
 
-          {whatsappHref && (
-            <Button asChild variant="outline" className="w-full">
-              <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
-                <MessageCircle className="size-4" aria-hidden="true" />
-                Enquire on WhatsApp
-              </a>
-            </Button>
-          )}
+          <div className="flex items-start gap-3">
+            {whatsappHref && (
+              <Button asChild variant="outline" className="min-w-0 flex-1">
+                <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle className="size-4" aria-hidden="true" />
+                  Enquire on WhatsApp
+                </a>
+              </Button>
+            )}
+            <WishlistToggle
+              productId={product.id}
+              productName={product.name}
+              initialWishlisted={wishlisted}
+              signedIn={sessionUser !== null}
+            />
+          </div>
 
           <div className="grid gap-3 rounded-card border border-border/60 bg-card p-5 text-sm sm:grid-cols-2">
             <p className="flex items-start gap-2 text-muted-foreground">

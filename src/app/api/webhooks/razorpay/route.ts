@@ -1,0 +1,123 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { db } from "@/lib/db";
+import { verifyWebhookSignature } from "@/lib/razorpay";
+
+/**
+ * POST /api/webhooks/razorpay — payment.captured / payment.failed events.
+ *
+ * Spec Section K.2/K.4: the webhook makes sure a closed browser tab never
+ * loses a paid order, and processing is idempotent.
+ *
+ * Signature: HMAC-SHA256 of the RAW request body with RAZORPAY_WEBHOOK_SECRET
+ * (different from the key secret) in the x-razorpay-signature header.
+ */
+
+type RazorpayWebhook = {
+  event: string;
+  payload?: {
+    payment?: {
+      entity?: {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+        status?: string;
+        method?: string;
+        error_description?: string;
+      };
+    };
+  };
+};
+
+export async function POST(request: NextRequest) {
+  const rawBody = await request.text();
+  const signature = request.headers.get("x-razorpay-signature") ?? "";
+
+  let valid: boolean;
+  try {
+    valid = verifyWebhookSignature(rawBody, signature);
+  } catch {
+    return NextResponse.json({ error: "Webhook secret not configured." }, { status: 503 });
+  }
+  if (!valid) {
+    console.error("[razorpay-webhook] invalid signature");
+    return NextResponse.json({ error: "Invalid signature." }, { status: 400 });
+  }
+
+  let event: RazorpayWebhook;
+  try {
+    event = JSON.parse(rawBody) as RazorpayWebhook;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+
+  const payment = event.payload?.payment?.entity;
+  if (!payment?.id || !payment.order_id) {
+    // Not a payment event we act on (refund details, disputes, etc. are
+    // handled manually by the owner).
+    return NextResponse.json({ ok: true, ignored: event.event });
+  }
+
+  const localPayment = await db.payment.findFirst({
+    where: { razorpayOrderId: payment.order_id },
+    include: { order: true },
+  });
+  if (!localPayment) {
+    // Unknown order — log id for investigation, but acknowledge so Razorpay
+    // doesn't retry forever.
+    console.error(`[razorpay-webhook] no local payment for razorpay order ${payment.order_id}`);
+    return NextResponse.json({ ok: true, ignored: "unknown_order" });
+  }
+  const order = localPayment.order;
+
+  switch (event.event) {
+    case "payment.captured":
+    case "payment.authorized": {
+      // IDEMPOTENT: skip if this payment was already processed.
+      if (order.paymentStatus === "PAID") {
+        return NextResponse.json({ ok: true, idempotent: true });
+      }
+
+      await db.$transaction(async (tx) => {
+        await tx.payment.update({
+          where: { id: localPayment.id },
+          data: {
+            razorpayPaymentId: payment.id,
+            status: "CAPTURED",
+            rawPayload: { source: "webhook", event: event.event, method: payment.method ?? null },
+          },
+        });
+        if (order.status === "PENDING_PAYMENT") {
+          await tx.order.update({
+            where: { id: order.id },
+            data: { paymentStatus: "PAID", status: "CONFIRMED" },
+          });
+          await tx.orderEvent.create({
+            data: { orderId: order.id, status: "CONFIRMED", note: "Payment verified (Razorpay webhook)" },
+          });
+        }
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    case "payment.failed": {
+      if (order.paymentStatus === "PAID") {
+        return NextResponse.json({ ok: true, idempotent: true });
+      }
+      await db.$transaction(async (tx) => {
+        await tx.payment.update({
+          where: { id: localPayment.id },
+          data: { status: "FAILED", rawPayload: { source: "webhook", event: "payment.failed", error: payment.error_description ?? null } },
+        });
+        await tx.order.update({
+          where: { id: order.id },
+          data: { paymentStatus: "FAILED" },
+        });
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    default:
+      return NextResponse.json({ ok: true, ignored: event.event });
+  }
+}

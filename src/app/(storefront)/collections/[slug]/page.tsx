@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { CollectionToolbar } from "@/components/storefront/collection-toolbar";
 import { Pagination } from "@/components/storefront/pagination";
-import { ProductCard } from "@/components/storefront/product-card";
+import { ProductGrid } from "./product-grid";
 import { FilterPanel } from "@/components/storefront/filter-panel";
 import { getCollectionBySlug, listCatalogProducts } from "@/lib/catalog-data";
 import {
@@ -20,7 +20,9 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { slug } = await params;
   const collection = await getCollectionBySlug(slug);
-  if (!collection) return { title: "Collection not found" };
+  // notFound() in generateMetadata runs BEFORE streaming starts, so unknown
+  // slugs return a real 404 status (not a streamed soft-404).
+  if (!collection) notFound();
   return {
     title: collection.name,
     description: collection.description ?? undefined,
@@ -81,26 +83,7 @@ export default async function CollectionPage({
             resultCount={filtered.length}
           />
 
-          {items.length > 0 ? (
-            <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
-              {items.map((p, i) => (
-                <ProductCard key={p.slug} product={p} priority={i < 4} />
-              ))}
-            </div>
-          ) : (
-            <div className="mt-6 rounded-card border border-dashed border-sand-deep bg-card p-12 text-center">
-              <p className="font-display text-lg font-semibold">No products match these filters</p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Try removing a filter or two — or browse the full collection.
-              </p>
-              <a
-                href={`/collections/${collection.slug}`}
-                className="mt-4 inline-block text-sm font-medium text-terracotta underline-offset-4 hover:underline"
-              >
-                Clear all filters
-              </a>
-            </div>
-          )}
+          <ProductGrid products={items} />
 
           <Pagination
             basePath={`/collections/${collection.slug}`}

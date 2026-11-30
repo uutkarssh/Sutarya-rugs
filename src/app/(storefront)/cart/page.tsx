@@ -1,26 +1,85 @@
 "use client";
 
+import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCart } from "@/hooks/use-cart";
 import { cartSubtotalPaise } from "@/lib/cart-store";
-import { DEFAULT_SETTINGS } from "@/lib/constants";
 import { formatPaise } from "@/lib/money";
 
+type Estimate = {
+  pincode: string;
+  couponCode: string;
+  linesKey: string;
+  subtotalPaise: number;
+  discountPaise: number;
+  shippingPaise: number;
+  totalPaise: number;
+  freeThresholdPaise: number;
+  couponApplied: boolean;
+  couponError: string | null;
+  stockIssue: string | null;
+  unavailable: boolean;
+};
+
 /**
- * Cart page. Guest lines come from localStorage; logged-in users get the
- * same cart merged server-side at checkout (Phase 5). Totals shown here are
- * client-side display values — the server recomputes at checkout.
+ * Cart page (spec Section I): line items with stock-limited steppers, remove,
+ * coupon field, shipping estimate by pincode, order summary. Totals come
+ * from /api/cart/estimate — the server recomputes every rupee (Section K.1).
  */
 export default function CartPage() {
   const { lines, hydrated, setQuantity, remove } = useCart();
-  const subtotal = cartSubtotalPaise(lines);
-  const freeShippingGap = DEFAULT_SETTINGS.freeShippingThresholdPaise - subtotal;
+  const localSubtotal = cartSubtotalPaise(lines);
+  const [pincode, setPincode] = React.useState("");
+  const [couponCode, setCouponCode] = React.useState("");
+  const [estimate, setEstimate] = React.useState<Estimate | null>(null);
+  const [estimating, setEstimating] = React.useState(false);
+
+  const pincodeValid = /^[1-9]\d{5}$/.test(pincode);
+  const linesKey = lines.map((l) => `${l.variantSku}:${l.quantity}`).join("|");
+  // The estimate is only displayed when it matches the CURRENT inputs —
+  // stale results (old pincode/coupon/lines) are ignored at render time.
+  const freshEstimate =
+    estimate && estimate.pincode === pincode && estimate.couponCode === couponCode && estimate.linesKey === linesKey
+      ? estimate
+      : null;
+
+  // Server-side estimate whenever lines / pincode / coupon change (spec K.1 —
+  // the client displays; the server computes).
+  React.useEffect(() => {
+    if (!hydrated || lines.length === 0 || !/^[1-9]\d{5}$/.test(pincode)) return;
+
+    const currentKey = lines.map((l) => `${l.variantSku}:${l.quantity}`).join("|");
+    const timer = setTimeout(async () => {
+      setEstimating(true);
+      try {
+        const res = await fetch("/api/cart/estimate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lines: lines.map((l) => ({ sku: l.variantSku, quantity: l.quantity })),
+            pincode,
+            couponCode: couponCode || undefined,
+          }),
+        });
+        const json: Omit<Estimate, "pincode" | "couponCode" | "linesKey"> & { error?: string } = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setEstimate({ ...json, pincode, couponCode, linesKey: currentKey });
+        }
+      } finally {
+        setEstimating(false);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [hydrated, lines, pincode, couponCode]);
+
+  const freeGap = freshEstimate ? freshEstimate.freeThresholdPaise - freshEstimate.subtotalPaise : 0;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
@@ -54,10 +113,7 @@ export default function CartPage() {
         <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_360px]">
           <ul className="space-y-4">
             {lines.map((line) => (
-              <li
-                key={line.variantSku}
-                className="flex gap-4 rounded-card border border-border/60 bg-card p-4"
-              >
+              <li key={line.variantSku} className="flex gap-4 rounded-card border border-border/60 bg-card p-4">
                 <Link
                   href={`/products/${line.productSlug}`}
                   className="image-panel relative size-24 shrink-0 overflow-hidden rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -111,24 +167,98 @@ export default function CartPage() {
 
           <aside aria-label="Order summary" className="h-fit rounded-card border border-border/60 bg-card p-5 lg:sticky lg:top-28">
             <h2 className="font-display text-lg font-semibold">Summary</h2>
-            <dl className="mt-4 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Subtotal</dt>
-                <dd className="font-semibold">{formatPaise(subtotal)}</dd>
+
+            <div className="mt-4 space-y-3">
+              <div className="space-y-1.5">
+                <label htmlFor="cart-pincode" className="text-sm font-medium">
+                  Pincode (for shipping estimate)
+                </label>
+                <Input
+                  id="cart-pincode"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="221401"
+                  className="h-10"
+                />
               </div>
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Shipping</dt>
-                <dd className="text-muted-foreground">Calculated at checkout</dd>
+              <div className="space-y-1.5">
+                <label htmlFor="cart-coupon" className="text-sm font-medium">
+                  Coupon code
+                </label>
+                <Input
+                  id="cart-coupon"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase().trim())}
+                  placeholder="e.g. WELCOME10"
+                  className="h-10"
+                />
+                {estimate?.couponError && (
+                  <p className="text-xs font-medium text-destructive">{freshEstimate?.couponError}</p>
+                )}
+                {freshEstimate?.couponApplied && (
+                  <p className="text-xs font-medium text-emerald-700">
+                    Coupon applied — you save {formatPaise(freshEstimate.discountPaise)}
+                  </p>
+                )}
               </div>
-            </dl>
+            </div>
+
             <Separator className="my-4" />
-            {freeShippingGap > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Add {formatPaise(freeShippingGap)} more for free shipping.
-              </p>
+
+            {freshEstimate ? (
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dd className="font-semibold">{formatPaise(freshEstimate.subtotalPaise)}</dd>
+                </div>
+                {freshEstimate?.discountPaise > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <dt>Discount</dt>
+                    <dd>−{formatPaise(freshEstimate?.discountPaise)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Shipping</dt>
+                  <dd>{freshEstimate.shippingPaise === 0 ? "Free" : formatPaise(freshEstimate.shippingPaise)}</dd>
+                </div>
+                <Separator />
+                <div className="flex justify-between text-base font-semibold">
+                  <dt>Total</dt>
+                  <dd>{formatPaise(freshEstimate.totalPaise)}</dd>
+                </div>
+              </dl>
             ) : (
-              <p className="text-xs font-medium text-emerald-700">Free shipping unlocked.</p>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dd className="font-semibold">{formatPaise(localSubtotal)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Shipping</dt>
+                  <dd className="text-muted-foreground">{pincodeValid ? (estimating ? "Calculating…" : "—") : "Enter pincode"}</dd>
+                </div>
+              </dl>
             )}
+
+            {estimate && freeGap > 0 && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Add {formatPaise(freeGap)} more for free shipping.
+              </p>
+            )}
+            {estimate && freeGap <= 0 && (
+              <p className="mt-3 text-xs font-medium text-emerald-700">Free shipping unlocked.</p>
+            )}
+            {estimate?.stockIssue && (
+              <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-800">{freshEstimate?.stockIssue}</p>
+            )}
+            {estimate?.unavailable && (
+              <p className="mt-3 rounded-lg bg-red-50 p-2 text-xs font-medium text-red-800">
+                An item in your bag is no longer available — it will be removed at checkout.
+              </p>
+            )}
+
             <Button asChild size="lg" className="mt-4 w-full">
               <Link href="/checkout">Proceed to checkout</Link>
             </Button>

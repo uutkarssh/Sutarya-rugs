@@ -32,7 +32,8 @@ type CatalogRow = {
   images: { url: string; alt: string }[];
 };
 
-function mapToCatalog(p: CatalogRow): CatalogProduct {
+/** Shared mapper — also used by the wishlist page. */
+export function mapToCatalog(p: CatalogRow): CatalogProduct {
   const cheapest = [...p.variants].sort((a, b) => a.pricePaise - b.pricePaise)[0];
   return {
     name: p.name,
@@ -106,6 +107,7 @@ export const listCatalogProducts = cache(async (collectionSlug?: string): Promis
 });
 
 export type ProductDetail = {
+  id: string;
   name: string;
   slug: string;
   collection: { name: string; slug: string };
@@ -140,6 +142,7 @@ export const getProductBySlug = cache(async (slug: string): Promise<ProductDetai
   const p = await db.product.findFirst({
     where: { slug, isActive: true, archivedAt: null },
     select: {
+      id: true,
       name: true,
       slug: true,
       shortDescription: true,

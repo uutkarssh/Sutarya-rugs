@@ -2,6 +2,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { WhatsAppFloat } from "@/components/layout/whatsapp-float";
+import { CartSync } from "@/components/providers/cart-sync";
 import { getStoreSettings } from "@/lib/settings";
 
 /**
@@ -22,6 +23,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
       <SiteFooter />
       <MobileBottomNav />
       <WhatsAppFloat number={whatsappNumber} />
+      <CartSync />
     </div>
   );
 }

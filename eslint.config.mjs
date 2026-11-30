@@ -9,6 +9,16 @@ const eslintConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   {
+    // The spec mandates React Hook Form; this react-compiler rule only
+    // reports that the compiler SKIPS optimizing such files (informational,
+    // not a correctness issue). Disabled deliberately to honour both the
+    // mandated library and the zero-warning policy. All other react-hooks
+    // rules stay fully enforced.
+    rules: {
+      "react-hooks/incompatible-library": "off",
+    },
+  },
+  {
     // Service-role key guard (spec Section H): client directories must never
     // import the service-role module. Server files are protected at BUILD
     // time by the `server-only` package imported inside the module itself.

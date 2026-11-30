@@ -1,0 +1,103 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { db } from "@/lib/db";
+import { cartEstimateSchema } from "@/lib/validation/checkout";
+import { shippingFeePaise, cartWeightKg } from "@/lib/pricing/shipping";
+import { computeTotals } from "@/lib/pricing/totals";
+import { validateCoupon } from "@/lib/pricing/coupons";
+import { getStoreSettings } from "@/lib/settings";
+import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
+
+/**
+ * POST /api/cart/estimate — server-computed totals for the cart page
+ * (shipping by pincode, coupon preview). The client never calculates money;
+ * it only displays what this returns (spec Section I cart + Section K.1).
+ */
+export async function POST(request: NextRequest) {
+  if (!(await rateLimit("checkout", clientIpFromHeaders(request.headers)))) {
+    return NextResponse.json({ error: "Too many requests. Please wait a moment." }, { status: 429 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const parsed = cartEstimateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input." }, { status: 400 });
+  }
+  const { lines, couponCode } = parsed.data; // pincode validated by the schema
+
+  // Fresh prices from the DB — the browser-sent cart is never trusted.
+  const skus = [...new Set(lines.map((l) => l.sku))];
+  const variants = await db.productVariant.findMany({
+    where: {
+      sku: { in: skus },
+      isActive: true,
+      product: { isActive: true, archivedAt: null },
+    },
+    include: { product: { select: { weightGrams: true } } },
+  });
+  const bySku = new Map(variants.map((v) => [v.sku, v]));
+
+  const priceLines: { unitPricePaise: number; quantity: number }[] = [];
+  const weightLines: { weightGrams: number; quantity: number }[] = [];
+  let unavailable = false;
+  let stockIssue: string | null = null;
+
+  for (const line of lines) {
+    const variant = bySku.get(line.sku);
+    if (!variant) {
+      unavailable = true;
+      continue;
+    }
+    if (variant.stock < line.quantity) {
+      stockIssue = `Only ${variant.stock} left of one item in your bag.`;
+    }
+    priceLines.push({ unitPricePaise: variant.pricePaise, quantity: line.quantity });
+    weightLines.push({ weightGrams: variant.product.weightGrams, quantity: line.quantity });
+  }
+
+  if (priceLines.length === 0) {
+    return NextResponse.json({ error: "Your bag items are no longer available." }, { status: 409 });
+  }
+
+  const settings = await getStoreSettings();
+  const subtotalPaise = priceLines.reduce((sum, l) => sum + l.unitPricePaise * l.quantity, 0);
+
+  let discountPaise = 0;
+  let couponError: string | null = null;
+  if (couponCode) {
+    const coupon = await db.coupon.findUnique({ where: { code: couponCode.toUpperCase() } });
+    if (!coupon) {
+      couponError = "That coupon code doesn’t exist.";
+    } else {
+      const validation = validateCoupon(coupon, subtotalPaise);
+      if (validation.ok) {
+        discountPaise = validation.discountPaise;
+      } else {
+        couponError = validation.error;
+      }
+    }
+  }
+
+  const weightKg = cartWeightKg(weightLines);
+  const shippingPaise = shippingFeePaise(subtotalPaise, weightKg, settings.shipping);
+  const totals = computeTotals(priceLines, { discountPaise, shippingPaise });
+
+  return NextResponse.json({
+    subtotalPaise: totals.subtotalPaise,
+    discountPaise: totals.discountPaise,
+    shippingPaise: totals.shippingPaise,
+    totalPaise: totals.totalPaise,
+    freeThresholdPaise: settings.shipping.freeThresholdPaise,
+    codAvailable: settings.cod.enabled && totals.totalPaise <= settings.cod.maxOrderPaise,
+    couponApplied: discountPaise > 0,
+    couponError,
+    stockIssue,
+    unavailable,
+  });
+}

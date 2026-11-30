@@ -11,12 +11,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { OrderActions } from "@/components/admin/order-actions";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Order detail" };
 
 type Params = Promise<{ id: string }>;
 
 export default async function AdminOrderDetailPage({ params }: { params: Params }) {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const { id } = await params;
   const order = await db.order.findUnique({
     where: { id },

@@ -8,12 +8,18 @@ import { AdminProductTable } from "@/components/admin/product-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Products" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function AdminProductsPage({ searchParams }: { searchParams: SearchParams }) {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const sp = await searchParams;
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k][0] : (sp[k] as string | undefined)) ?? "";
   const q = one("q").trim();

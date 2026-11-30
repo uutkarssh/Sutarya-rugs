@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getStoreSettings } from "@/lib/settings";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Invoice", robots: { index: false } };
 
@@ -12,6 +13,11 @@ type Params = Promise<{ id: string }>;
 
 /** Printable GST invoice (browser print dialog; no PDF library needed). */
 export default async function InvoicePage({ params }: { params: Params }) {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const { id } = await params;
   const [order, settings] = await Promise.all([
     db.order.findUnique({ where: { id }, include: { items: true, payments: true } }),

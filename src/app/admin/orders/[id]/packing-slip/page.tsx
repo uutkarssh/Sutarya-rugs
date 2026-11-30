@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { db } from "@/lib/db";
 import { getStoreSettings } from "@/lib/settings";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Packing slip", robots: { index: false } };
 
@@ -10,6 +11,11 @@ type Params = Promise<{ id: string }>;
 
 /** Printable packing slip — warehouse copy, no prices. */
 export default async function PackingSlipPage({ params }: { params: Params }) {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const { id } = await params;
   const [order, settings] = await Promise.all([
     db.order.findUnique({ where: { id }, include: { items: true } }),

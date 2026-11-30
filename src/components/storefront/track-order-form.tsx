@@ -65,7 +65,7 @@ export function TrackOrderForm({ initialOrderNumber }: { initialOrderNumber?: st
               value={orderNumber}
               onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
               placeholder="SR-2026-000123"
-              maxLength={13}
+              maxLength={14}
               required
             />
           </div>

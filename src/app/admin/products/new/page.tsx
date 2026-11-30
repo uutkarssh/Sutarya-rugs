@@ -4,10 +4,16 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { ProductForm } from "@/components/admin/product-form";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "New product" };
 
 export default async function NewProductPage() {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const collections = await db.collection.findMany({
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true },

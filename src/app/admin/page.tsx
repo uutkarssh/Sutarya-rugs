@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata = { title: "Dashboard" };
 
@@ -24,6 +25,11 @@ function istMonthStart(): Date {
 }
 
 export default async function AdminDashboardPage() {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const settings = await getStoreSettings();
 
   const paidOrCod = { status: { not: "CANCELLED" as const } };

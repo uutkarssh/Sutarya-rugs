@@ -4,14 +4,18 @@ import type { NextConfig } from "next";
  * Security headers per spec Section L.
  * CSP allows Razorpay Checkout (frame + script + connect) and Supabase.
  * Note: 'unsafe-inline' script style is required by Next.js's inline bootstrap
- * and by the Razorpay Checkout bundle; 'unsafe-eval' is NOT enabled.
+ * and by the Razorpay Checkout bundle; 'unsafe-eval' is NOT enabled in
+ * production. It IS added in development only — React's dev runtime requires
+ * eval() for debug features (component stacks); production React does not.
  */
+const isDev = process.env.NODE_ENV === "development";
+
 const securityHeaders = [
   {
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://*.razorpay.com",
+      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://checkout.razorpay.com https://*.razorpay.com`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' blob: data: https://*.supabase.co",
       "font-src 'self' data:",

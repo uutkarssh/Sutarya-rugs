@@ -5,12 +5,18 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { ContentEditor } from "@/components/admin/content-editor";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Edit page" };
 
 type Params = Promise<{ id: string }>;
 
 export default async function EditSitePagePage({ params }: { params: Params }) {
+  // Page-level admin guard: Next renders layout and page in parallel, so
+  // the layout's notFound() alone cannot stop this component's queries
+  // from streaming into the response (defense in depth, spec Section H).
+  await requireAdmin();
+
   const { id } = await params;
   const page = await db.sitePage.findUnique({ where: { id } });
   if (!page) notFound();

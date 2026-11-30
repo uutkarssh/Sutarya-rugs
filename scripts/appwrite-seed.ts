@@ -3,15 +3,34 @@
  * shipping settings, and clearly-labelled SAMPLE products (3 per
  * collection). Idempotent — safe to re-run (upserts by slug/code/key).
  *
- * Run: bun run db:seed
+ * Run: bun run appwrite:seed   (requires `bun run appwrite:setup` first)
  */
 
-import { PrismaClient } from "@prisma/client";
+import { Client, TablesDB, ID, Query } from "node-appwrite";
+import type { Models } from "node-appwrite";
 
-import { COLLECTION_SEEDS, DEFAULT_SETTINGS } from "@/lib/constants";
-import { SAMPLE_PRODUCTS } from "@/lib/sample-data";
+import { COLLECTION_SEEDS, DEFAULT_SETTINGS } from "../src/lib/constants";
+import { SAMPLE_PRODUCTS } from "../src/lib/sample-data";
 
-const db = new PrismaClient();
+const ENDPOINT = process.env.APPWRITE_ENDPOINT;
+const PROJECT = process.env.APPWRITE_PROJECT_ID;
+const KEY = process.env.APPWRITE_API_KEY;
+const DATABASE_ID = process.env.APPWRITE_DATABASE_ID || "sutarya";
+
+if (!ENDPOINT || !PROJECT || !KEY) {
+  console.error("Missing APPWRITE_ENDPOINT / APPWRITE_PROJECT_ID / APPWRITE_API_KEY. See .env.example.");
+  process.exit(1);
+}
+
+const client = new Client().setEndpoint(ENDPOINT).setProject(PROJECT).setKey(KEY);
+const tables = new TablesDB(client);
+
+type Row = Models.Row;
+
+async function findBy(tableId: string, key: string, value: string): Promise<Row | null> {
+  const res = await tables.listRows({ databaseId: DATABASE_ID, tableId, queries: [Query.equal(key, value), Query.limit(1)] });
+  return res.rows[0] ?? null;
+}
 
 const SITE_PAGES: { slug: string; title: string; body: string }[] = [
   {
@@ -62,7 +81,7 @@ const SITE_PAGES: { slug: string; title: string; body: string }[] = [
   {
     slug: "privacy-policy",
     title: "Privacy Policy",
-    body: `## What we collect\n\nWhen you browse the store we collect what is needed to serve you: pages requested and basic device information. When you create an account or place an order we collect your name, email, phone, and shipping address — used only to fulfil your order and keep you informed about it.\n\n## What we never do\n\nWe do not sell or rent your personal information. We do not store card numbers. We do not send marketing email without your consent.\n\n## Payments\n\nOnline payments are processed by Razorpay. Payment confirmation data (order id, payment id, amount) is stored to reconcile orders; card details stay with Razorpay.\n\n## Third parties\n\nWe use Supabase (accounts, database, image storage), Razorpay (payments), email delivery for order notifications, and a courier partner for delivery. Each receives only the data required for its job.\n\n## Your rights\n\nWrite to hello@sutaryarugs.in to access, correct or delete your data, or to close your account. Order records are retained as required by tax law.\n\n## Contact\n\nQuestions about this policy: hello@sutaryarugs.in`,
+    body: `## What we collect\n\nWhen you browse the store we collect what is needed to serve you: pages requested and basic device information. When you create an account or place an order we collect your name, email, phone, and shipping address — used only to fulfil your order and keep you informed about it.\n\n## What we never do\n\nWe do not sell or rent your personal information. We do not store card numbers. We do not send marketing email without your consent.\n\n## Payments\n\nOnline payments are processed by Razorpay. Payment confirmation data (order id, payment id, amount) is stored to reconcile orders; card details stay with Razorpay.\n\n## Third parties\n\nWe use Appwrite (accounts, database, image storage), Razorpay (payments), email delivery for order notifications, and a courier partner for delivery. Each receives only the data required for its job.\n\n## Your rights\n\nWrite to hello@sutaryarugs.in to access, correct or delete your data, or to close your account. Order records are retained as required by tax law.\n\n## Contact\n\nQuestions about this policy: hello@sutaryarugs.in`,
   },
   {
     slug: "terms-of-service",
@@ -86,36 +105,40 @@ const SAMPLE_BLOG_POST = {
 
 async function seedCollections() {
   for (const c of COLLECTION_SEEDS) {
-    await db.collection.upsert({
-      where: { slug: c.slug },
-      create: {
-        name: c.name,
-        slug: c.slug,
-        group: c.group,
-        description: c.description,
-        imageUrl: `/samples/collection-${c.slug}.png`,
-        sortOrder: c.sortOrder,
-        isActive: true,
-      },
-      update: { name: c.name, group: c.group, description: c.description, sortOrder: c.sortOrder },
-    });
+    const existing = await findBy("collections", "slug", c.slug);
+    const data = {
+      name: c.name,
+      slug: c.slug,
+      group: c.group,
+      description: c.description,
+      imageUrl: `/samples/collection-${c.slug}.png`,
+      sortOrder: c.sortOrder,
+      isActive: true,
+    };
+    if (existing) {
+      await tables.updateRow({ databaseId: DATABASE_ID, tableId: "collections", rowId: existing.$id, data });
+    } else {
+      await tables.createRow({ databaseId: DATABASE_ID, tableId: "collections", rowId: ID.unique(), data });
+    }
   }
   console.log(`Seeded ${COLLECTION_SEEDS.length} collections`);
 }
 
 async function seedProducts() {
-  const collections = await db.collection.findMany();
-  const bySlug = new Map(collections.map((c) => [c.slug, c.id]));
+  const collectionRows = (await tables.listRows({ databaseId: DATABASE_ID, tableId: "collections", queries: [Query.limit(1000)] })).rows;
+  const bySlug = new Map(collectionRows.map((c) => [c.slug as string, c.$id]));
 
   for (const p of SAMPLE_PRODUCTS) {
     const collectionId = bySlug.get(p.collectionSlug);
     if (!collectionId) throw new Error(`Seed: collection not found for product ${p.slug}`);
 
-    const existing = await db.product.findUnique({ where: { slug: p.slug }, include: { variants: true, images: true } });
+    const existing = await findBy("products", "slug", p.slug);
     if (existing) {
       // Update basics; keep stock/prices editable by admin after first seed.
-      await db.product.update({
-        where: { slug: p.slug },
+      await tables.updateRow({
+        databaseId: DATABASE_ID,
+        tableId: "products",
+        rowId: existing.$id,
         data: {
           name: p.name,
           collectionId,
@@ -137,7 +160,11 @@ async function seedProducts() {
       continue;
     }
 
-    await db.product.create({
+    const productId = ID.unique();
+    await tables.createRow({
+      databaseId: DATABASE_ID,
+      tableId: "products",
+      rowId: productId,
       data: {
         name: p.name,
         slug: p.slug,
@@ -155,66 +182,82 @@ async function seedProducts() {
         isNew: p.isNew,
         seoTitle: `${p.name} — Sutarya Rugs`,
         seoDescription: p.shortDescription,
-        variants: {
-          create: p.variants.map((v) => ({
-            sku: v.sku,
-            label: v.label,
-            widthCm: v.widthCm,
-            lengthCm: v.lengthCm,
-            pricePaise: v.pricePaise,
-            compareAtPaise: v.compareAtPaise,
-            stock: v.stock,
-            isActive: true,
-          })),
-        },
-        images: {
-          create: p.images.map((img, i) => ({
-            url: img.file,
-            alt: img.alt,
-            sortOrder: i,
-            isPrimary: i === 0,
-          })),
-        },
+        archivedAt: null,
+        isActive: true,
       },
     });
+    await tables.createRows({
+      databaseId: DATABASE_ID,
+      tableId: "product_variants",
+      rows: p.variants.map((v) => ({
+        productId,
+        sku: v.sku,
+        label: v.label,
+        widthCm: v.widthCm,
+        lengthCm: v.lengthCm,
+        pricePaise: v.pricePaise,
+        compareAtPaise: v.compareAtPaise,
+        stock: v.stock,
+        isActive: true,
+      })),
+    });
+    if (p.images.length > 0) {
+      await tables.createRows({
+        databaseId: DATABASE_ID,
+        tableId: "product_images",
+        rows: p.images.map((img, i) => ({
+          productId,
+          url: img.file,
+          alt: img.alt,
+          sortOrder: i,
+          isPrimary: i === 0,
+        })),
+      });
+    }
   }
   console.log(`Seeded ${SAMPLE_PRODUCTS.length} SAMPLE products (3 per collection)`);
 }
 
 async function seedPages() {
   for (const page of SITE_PAGES) {
-    await db.sitePage.upsert({
-      where: { slug: page.slug },
-      create: {
-        title: page.title,
-        slug: page.slug,
-        body: page.body,
-        seoTitle: `${page.title} — Sutarya Rugs`,
-        seoDescription: `${page.title} — Sutarya Rugs, handwoven in Bhadohi.`,
-        published: true,
-      },
-      update: { title: page.title, body: page.body },
-    });
+    const existing = await findBy("site_pages", "slug", page.slug);
+    const data = {
+      title: page.title,
+      slug: page.slug,
+      body: page.body,
+      seoTitle: `${page.title} — Sutarya Rugs`,
+      seoDescription: `${page.title} — Sutarya Rugs, handwoven in Bhadohi.`,
+      published: true,
+    };
+    if (existing) {
+      await tables.updateRow({ databaseId: DATABASE_ID, tableId: "site_pages", rowId: existing.$id, data });
+    } else {
+      await tables.createRow({ databaseId: DATABASE_ID, tableId: "site_pages", rowId: ID.unique(), data });
+    }
   }
   console.log(`Seeded ${SITE_PAGES.length} site pages`);
 }
 
 async function seedBlog() {
-  await db.blogPost.upsert({
-    where: { slug: SAMPLE_BLOG_POST.slug },
-    create: {
-      title: SAMPLE_BLOG_POST.title,
-      slug: SAMPLE_BLOG_POST.slug,
-      excerpt: SAMPLE_BLOG_POST.excerpt,
-      body: SAMPLE_BLOG_POST.body,
-      coverImage: "/samples/collection-kilim-rugs.png",
-      published: true,
-      publishedAt: new Date(),
-      seoTitle: "How to read a rug's knot count — Sutarya Rugs Journal",
-      seoDescription: SAMPLE_BLOG_POST.excerpt,
-    },
-    update: {},
-  });
+  const existing = await findBy("blog_posts", "slug", SAMPLE_BLOG_POST.slug);
+  if (!existing) {
+    await tables.createRow({
+      databaseId: DATABASE_ID,
+      tableId: "blog_posts",
+      rowId: ID.unique(),
+      data: {
+        title: SAMPLE_BLOG_POST.title,
+        slug: SAMPLE_BLOG_POST.slug,
+        excerpt: SAMPLE_BLOG_POST.excerpt,
+        body: SAMPLE_BLOG_POST.body,
+        coverImage: "/samples/collection-kilim-rugs.png",
+        published: true,
+        publishedAt: new Date().toISOString(),
+        seoTitle: "How to read a rug's knot count — Sutarya Rugs Journal",
+        seoDescription: SAMPLE_BLOG_POST.excerpt,
+      },
+    });
+  }
   console.log("Seeded 1 SAMPLE blog post (delete from admin and add your own)");
 }
 
@@ -249,17 +292,18 @@ async function seedSettings() {
   };
 
   for (const [key, value] of Object.entries(settings)) {
-    await db.siteSetting.upsert({
-      where: { key },
-      create: { key, value: value as object },
-      update: { value: value as object },
+    await tables.upsertRow({
+      databaseId: DATABASE_ID,
+      tableId: "site_settings",
+      rowId: key,
+      data: { value: JSON.stringify(value) },
     });
   }
   console.log(`Seeded ${Object.keys(settings).length} setting groups`);
 }
 
 async function main() {
-  console.log("Seeding Sutarya Rugs…\n");
+  console.log("Seeding Sutarya Rugs (Appwrite)…\n");
   await seedCollections();
   await seedProducts();
   await seedPages();
@@ -269,9 +313,7 @@ async function main() {
   console.log("Next: create your account at /signup, then run `bun run create-admin` to promote it.");
 }
 
-main()
-  .catch((e) => {
-    console.error("Seed failed:", e);
-    process.exit(1);
-  })
-  .finally(() => db.$disconnect());
+main().catch((e) => {
+  console.error("Seed failed:", e);
+  process.exit(1);
+});

@@ -12,13 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import { signUpAction } from "@/lib/appwrite/auth-actions";
 import { signupSchema, type SignupInput } from "@/lib/validation/auth";
 
 export function SignupForm() {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
-  const [awaitingVerification, setAwaitingVerification] = React.useState(false);
 
   const form = useForm<SignupInput>({
     resolver: zodResolver(signupSchema),
@@ -28,51 +27,23 @@ export function SignupForm() {
   async function onSubmit(values: SignupInput) {
     setBusy(true);
     try {
-      const supabase = getSupabaseBrowser();
-      const { data, error } = await supabase.auth.signUp({
-        email: values.email,
-        password: values.password,
-        options: {
-          data: { name: values.name },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) {
-        toast.error("Could not create your account", { description: error.message });
+      const result = await signUpAction(values);
+      if (!result.ok) {
+        toast.error("Could not create your account", { description: result.error });
         return;
       }
-      // Email verification required (or already signed in when SMTP is off
-      // in Supabase — both paths handled).
-      if (data.session) {
-        toast.success("Welcome to Sutarya Rugs");
-        router.push("/");
-        router.refresh();
-      } else {
-        setAwaitingVerification(true);
-      }
+      // Appwrite signs the new account in immediately; a verification email
+      // is on its way (login is not blocked on it).
+      toast.success("Welcome to Sutarya Rugs", {
+        description: "We sent a verification link to your email — you can verify any time.",
+      });
+      router.push("/");
+      router.refresh();
     } catch {
       toast.error("Could not create your account", { description: "Authentication is not configured on this deployment." });
     } finally {
       setBusy(false);
     }
-  }
-
-  if (awaitingVerification) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-xl">Check your inbox</CardTitle>
-          <CardDescription>
-            We sent a verification link to your email. Click it to activate your account, then sign in.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild variant="outline" className="w-full">
-            <Link href="/login">Back to sign in</Link>
-          </Button>
-        </CardContent>
-      </Card>
-    );
   }
 
   return (

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Loader2 } from "lucide-react";
@@ -11,12 +12,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import { completePasswordResetAction } from "@/lib/appwrite/auth-actions";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/validation/auth";
 
+/**
+ * Appwrite password reset: the email link carries `userId` and `secret`
+ * query parameters; the form submits them with the new password.
+ */
 export function ResetPasswordForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const userId = searchParams.get("userId") ?? "";
+  const secret = searchParams.get("secret") ?? "";
   const [busy, setBusy] = React.useState(false);
+  const invalidLink = !userId || !secret;
 
   const form = useForm<ResetPasswordInput>({
     resolver: zodResolver(resetPasswordSchema),
@@ -26,16 +35,13 @@ export function ResetPasswordForm() {
   async function onSubmit(values: ResetPasswordInput) {
     setBusy(true);
     try {
-      const supabase = getSupabaseBrowser();
-      const { error } = await supabase.auth.updateUser({ password: values.password });
-      if (error) {
-        toast.error("Could not update your password", {
-          description: "Your reset link may have expired — request a new one.",
-        });
+      const result = await completePasswordResetAction({ ...values, userId, secret });
+      if (!result.ok) {
+        toast.error("Could not update your password", { description: result.error });
         return;
       }
-      toast.success("Password updated");
-      router.push("/account");
+      toast.success("Password updated", { description: "Sign in with your new password." });
+      router.push("/login");
       router.refresh();
     } catch {
       toast.error("Could not update your password", { description: "Authentication is not configured on this deployment." });
@@ -44,11 +50,29 @@ export function ResetPasswordForm() {
     }
   }
 
+  if (invalidLink) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Reset link required</CardTitle>
+          <CardDescription>
+            Open the reset link from your email to choose a new password, or request a fresh link below.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline" className="w-full">
+            <Link href="/forgot-password">Request a new link</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-xl">Choose a new password</CardTitle>
-        <CardDescription>Your reset link is valid for this session.</CardDescription>
+        <CardDescription>Your reset link is valid for one hour.</CardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>

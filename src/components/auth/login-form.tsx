@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import { signInAction, startGoogleSignInAction } from "@/lib/appwrite/auth-actions";
 import { loginSchema, type LoginInput } from "@/lib/validation/auth";
 
 export function LoginForm() {
@@ -29,12 +29,8 @@ export function LoginForm() {
   async function onSubmit(values: LoginInput) {
     setBusy(true);
     try {
-      const supabase = getSupabaseBrowser();
-      const { error } = await supabase.auth.signInWithPassword({
-        email: values.email,
-        password: values.password,
-      });
-      if (error) {
+      const result = await signInAction(values);
+      if (!result.ok) {
         // Never reveal whether the email exists (spec Section H).
         toast.error("Incorrect email or password", {
           description: "Check your details and try again, or reset your password below.",
@@ -54,15 +50,15 @@ export function LoginForm() {
   async function signInWithGoogle() {
     setBusy(true);
     try {
-      const supabase = getSupabaseBrowser();
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
-      });
-      if (error) toast.error("Google sign-in failed", { description: error.message });
+      const result = await startGoogleSignInAction(next);
+      if (!result.ok) {
+        toast.error("Google sign-in failed", { description: result.error });
+        setBusy(false);
+        return;
+      }
+      window.location.assign(result.url); // provider authorization page
     } catch {
       toast.error("Could not start Google sign-in", { description: "Authentication is not configured on this deployment." });
-    } finally {
       setBusy(false);
     }
   }

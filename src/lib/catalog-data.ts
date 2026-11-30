@@ -1,22 +1,41 @@
 import "server-only";
 
 import { cache } from "react";
+import { Query } from "node-appwrite";
 
-import { db, withDb } from "@/lib/db";
+import { withData } from "@/lib/appwrite/client";
+import { findRow, getRow, listRows, T } from "@/lib/appwrite/tables";
+import {
+  mapBlogPost,
+  mapCollection,
+  mapImage,
+  mapProduct,
+  mapVariant,
+  type BlogPost,
+  type ProductImage,
+  type ProductVariant,
+} from "@/lib/appwrite/models";
 import type { CatalogProduct } from "@/lib/catalog-view";
 import { WEAVE_TYPE_LABELS } from "@/lib/constants";
 
 /**
- * Catalogue data access (Phase 4): the storefront reads the same tables the
- * admin writes. Results map onto the same CatalogProduct shape the Phase 1
- * filter/sort/paginate layer already uses, so collection pages keep
- * URL-driven shareable filters with zero logic duplication.
+ * Catalogue data access (Appwrite port): the storefront reads the same
+ * tables the admin writes. Results map onto the same CatalogProduct shape
+ * the Phase 1 filter/sort/paginate layer already uses, so collection pages
+ * keep URL-driven shareable filters with zero logic duplication.
+ *
+ * Prisma's nested includes become batched queries (Appwrite Query.equal
+ * accepts arrays — IN semantics): products → variants + images + parent
+ * collections in a fixed number of requests.
  *
  * All queries are per-request cached; pages use ISR with on-demand
  * revalidation from admin actions (see actions/admin/*).
  */
 
 const WEAVE_LABELS = WEAVE_TYPE_LABELS;
+
+/** A query list as built by the node-appwrite Query helpers. */
+type QueryList = string[];
 
 type CatalogRow = {
   name: string;
@@ -55,20 +74,6 @@ export function mapToCatalog(p: CatalogRow): CatalogProduct {
   };
 }
 
-const CATALOG_SELECT = {
-  name: true,
-  slug: true,
-  material: true,
-  weaveType: true,
-  colors: true,
-  isFeatured: true,
-  isNew: true,
-  createdAt: true,
-  collection: { select: { slug: true } },
-  variants: { where: { isActive: true }, select: { sku: true, label: true, pricePaise: true, compareAtPaise: true, stock: true } },
-  images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true, alt: true } },
-} as const;
-
 export type CollectionView = {
   id: string;
   name: string;
@@ -79,35 +84,105 @@ export type CollectionView = {
   sortOrder: number;
 };
 
+/** Fetch full products (variants + images + parent collection slug) in three batched queries. */
+async function fetchProductsWithRelations(productQueries: QueryList): Promise<CatalogRow[]> {
+  const products = (await listRows(T.products, productQueries)).map(mapProduct);
+  if (products.length === 0) return [];
+  const ids = products.map((p) => p.id);
+
+  const [variantRows, imageRows, collectionRows] = await Promise.all([
+    listRows(T.productVariants, [Query.equal("productId", ids), Query.equal("isActive", true)]),
+    listRows(T.productImages, [Query.equal("productId", ids), Query.orderAsc("sortOrder")]),
+    listRows(T.collections, []),
+  ]);
+  const variants = variantRows.map(mapVariant);
+  const images = imageRows.map(mapImage);
+  const collections = collectionRows.map(mapCollection);
+  const collectionSlugById = new Map(collections.map((c) => [c.id, c.slug]));
+
+  const variantsByProduct = new Map<string, ProductVariant[]>();
+  for (const v of variants) {
+    const list = variantsByProduct.get(v.productId) ?? [];
+    list.push(v);
+    variantsByProduct.set(v.productId, list);
+  }
+  const imagesByProduct = new Map<string, ProductImage[]>();
+  for (const img of images) {
+    const list = imagesByProduct.get(img.productId) ?? [];
+    list.push(img);
+    imagesByProduct.set(img.productId, list);
+  }
+
+  return products.map((p) => ({
+    name: p.name,
+    slug: p.slug,
+    material: p.material,
+    weaveType: p.weaveType,
+    colors: p.colors,
+    isFeatured: p.isFeatured,
+    isNew: p.isNew,
+    createdAt: p.createdAt,
+    collection: { slug: collectionSlugById.get(p.collectionId) ?? "" },
+    variants: (variantsByProduct.get(p.id) ?? []).map((v) => ({
+      sku: v.sku,
+      label: v.label,
+      pricePaise: v.pricePaise,
+      compareAtPaise: v.compareAtPaise,
+      stock: v.stock,
+    })),
+    images: (imagesByProduct.get(p.id) ?? []).map((img) => ({ url: img.url, alt: img.alt })),
+  }));
+}
+
 export const getCollections = cache(async (): Promise<CollectionView[]> => {
-  return withDb("catalog.collections", [], () =>
-    db.collection.findMany({
-      where: { isActive: true },
-      orderBy: { sortOrder: "asc" },
-      select: { id: true, name: true, slug: true, group: true, description: true, imageUrl: true, sortOrder: true },
-    }),
+  const rows = await withData("catalog.collections", [] as CollectionView[], async () =>
+    (await listRows(T.collections, [Query.equal("isActive", true), Query.orderAsc("sortOrder")])).map(mapCollection),
   );
+  return rows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    group: c.group,
+    description: c.description,
+    imageUrl: c.imageUrl,
+    sortOrder: c.sortOrder,
+  }));
 });
 
 export const getCollectionBySlug = cache(async (slug: string): Promise<CollectionView | null> => {
-  return withDb("catalog.collectionBySlug", null, () =>
-    db.collection.findFirst({ where: { slug, isActive: true } }),
+  const row = await withData("catalog.collectionBySlug", null, async () =>
+    findRow(T.collections, [Query.equal("slug", slug), Query.equal("isActive", true)]),
   );
+  if (!row) return null;
+  const c = mapCollection(row);
+  return {
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    group: c.group,
+    description: c.description,
+    imageUrl: c.imageUrl,
+    sortOrder: c.sortOrder,
+  };
 });
 
 /** Active products (with variants/images) mapped to the catalog view shape. */
 export const listCatalogProducts = cache(async (collectionSlug?: string): Promise<CatalogProduct[]> => {
-  const rows = await withDb("catalog.products", [], () =>
-    db.product.findMany({
-      where: {
-        isActive: true,
-        archivedAt: null,
-        ...(collectionSlug ? { collection: { slug: collectionSlug } } : {}),
-      },
-      orderBy: { createdAt: "asc" },
-      select: CATALOG_SELECT,
-    }),
-  );
+  const rows = await withData("catalog.products", [] as CatalogRow[], async () => {
+    let collectionId: string | undefined;
+    if (collectionSlug) {
+      const collection = await findRow(T.collections, [Query.equal("slug", collectionSlug), Query.equal("isActive", true)]);
+      if (!collection) return [];
+      collectionId = collection.$id;
+    }
+    const queries: QueryList = [
+      Query.equal("isActive", true),
+      Query.isNull("archivedAt"),
+      Query.orderAsc("$createdAt"),
+    ];
+    if (collectionId) queries.push(Query.equal("collectionId", collectionId));
+    return fetchProductsWithRelations(queries);
+  });
   return rows.map(mapToCatalog);
 });
 
@@ -144,38 +219,56 @@ export type ProductDetail = {
 };
 
 export const getProductBySlug = cache(async (slug: string): Promise<ProductDetail | null> => {
-  const p = await withDb("catalog.productBySlug", null, () =>
-    db.product.findFirst({
-      where: { slug, isActive: true, archivedAt: null },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        shortDescription: true,
-        description: true,
-        material: true,
-        weaveType: true,
-        origin: true,
-        colors: true,
-        tags: true,
-        careInstructions: true,
-        weightGrams: true,
-        isFeatured: true,
-        isNew: true,
-        seoTitle: true,
-        seoDescription: true,
-        collection: { select: { name: true, slug: true } },
-        images: { orderBy: { sortOrder: "asc" }, select: { url: true, alt: true } },
-        variants: {
-          where: { isActive: true },
-          orderBy: { pricePaise: "asc" },
-          select: { id: true, sku: true, label: true, widthCm: true, lengthCm: true, pricePaise: true, compareAtPaise: true, stock: true },
-        },
-      },
-    }),
-  );
-  if (!p) return null;
-  return { ...p, weaveLabel: WEAVE_LABELS[p.weaveType] };
+  return withData("catalog.productBySlug", null, async () => {
+    const raw = await findRow(T.products, [Query.equal("slug", slug), Query.equal("isActive", true), Query.isNull("archivedAt")]);
+    if (!raw) return null;
+    const p = mapProduct(raw);
+
+    const [collectionRow, variantRows, imageRows] = await Promise.all([
+      getRow(T.collections, p.collectionId),
+      listRows(T.productVariants, [
+        Query.equal("productId", p.id),
+        Query.equal("isActive", true),
+        Query.orderAsc("pricePaise"),
+      ]),
+      listRows(T.productImages, [Query.equal("productId", p.id), Query.orderAsc("sortOrder")]),
+    ]);
+    const collection = collectionRow ? mapCollection(collectionRow) : null;
+    const variants = variantRows.map(mapVariant);
+    const images = imageRows.map(mapImage);
+
+    return {
+      id: p.id,
+      name: p.name,
+      slug: p.slug,
+      collection: { name: collection?.name ?? "", slug: collection?.slug ?? "" },
+      shortDescription: p.shortDescription,
+      description: p.description,
+      material: p.material,
+      weaveLabel: WEAVE_LABELS[p.weaveType],
+      weaveType: p.weaveType,
+      origin: p.origin,
+      colors: p.colors,
+      tags: p.tags,
+      careInstructions: p.careInstructions,
+      weightGrams: p.weightGrams,
+      isFeatured: p.isFeatured,
+      isNew: p.isNew,
+      seoTitle: p.seoTitle,
+      seoDescription: p.seoDescription,
+      images: images.map((img) => ({ url: img.url, alt: img.alt })),
+      variants: variants.map((v) => ({
+        id: v.id,
+        sku: v.sku,
+        label: v.label,
+        widthCm: v.widthCm,
+        lengthCm: v.lengthCm,
+        pricePaise: v.pricePaise,
+        compareAtPaise: v.compareAtPaise,
+        stock: v.stock,
+      })),
+    } satisfies ProductDetail;
+  });
 });
 
 /** Search across name, tags, material and collection (spec Section I). */
@@ -184,17 +277,59 @@ export const searchCatalog = cache(async (query: string): Promise<CatalogProduct
   if (q.length < 2) return [];
   const tokens = q.split(/\s+/);
 
-  const rows = await withDb("catalog.search", [], () =>
-    db.product.findMany({
-      where: { isActive: true, archivedAt: null },
-      orderBy: { createdAt: "asc" },
-      select: {
-        ...CATALOG_SELECT,
-        tags: true,
-        collection: { select: { slug: true, name: true } },
-      },
-    }),
-  );
+  const rows = await withData("catalog.search", [] as (CatalogRow & { tags: string[]; collectionName: string })[], async () => {
+    const products = (await listRows(T.products, [Query.equal("isActive", true), Query.isNull("archivedAt"), Query.orderAsc("$createdAt")])).map(mapProduct);
+    if (products.length === 0) return [];
+    const ids = products.map((p) => p.id);
+
+    const [variantRows, imageRows, collectionRows] = await Promise.all([
+      listRows(T.productVariants, [Query.equal("productId", ids), Query.equal("isActive", true)]),
+      listRows(T.productImages, [Query.equal("productId", ids), Query.orderAsc("sortOrder")]),
+      listRows(T.collections, []),
+    ]);
+    const variants = variantRows.map(mapVariant);
+    const images = imageRows.map(mapImage);
+    const collections = collectionRows.map(mapCollection);
+    const collectionById = new Map(collections.map((c) => [c.id, c]));
+
+    const variantsByProduct = new Map<string, ProductVariant[]>();
+    for (const v of variants) {
+      const list = variantsByProduct.get(v.productId) ?? [];
+      list.push(v);
+      variantsByProduct.set(v.productId, list);
+    }
+    const imagesByProduct = new Map<string, ProductImage[]>();
+    for (const img of images) {
+      const list = imagesByProduct.get(img.productId) ?? [];
+      list.push(img);
+      imagesByProduct.set(img.productId, list);
+    }
+
+    return products.map((p) => {
+      const collection = collectionById.get(p.collectionId);
+      return {
+        name: p.name,
+        slug: p.slug,
+        material: p.material,
+        weaveType: p.weaveType,
+        colors: p.colors,
+        tags: p.tags,
+        isFeatured: p.isFeatured,
+        isNew: p.isNew,
+        createdAt: p.createdAt,
+        collection: { slug: collection?.slug ?? "", name: collection?.name ?? "" },
+        collectionName: collection?.name ?? "",
+        variants: (variantsByProduct.get(p.id) ?? []).map((v) => ({
+          sku: v.sku,
+          label: v.label,
+          pricePaise: v.pricePaise,
+          compareAtPaise: v.compareAtPaise,
+          stock: v.stock,
+        })),
+        images: (imagesByProduct.get(p.id) ?? []).map((img) => ({ url: img.url, alt: img.alt })),
+      };
+    });
+  });
 
   return rows
     .filter((p) => {
@@ -202,7 +337,7 @@ export const searchCatalog = cache(async (query: string): Promise<CatalogProduct
         p.name,
         p.material ?? "",
         WEAVE_LABELS[p.weaveType],
-        p.collection.name,
+        p.collectionName,
         p.collection.slug.replace(/-/g, " "),
         ...p.tags,
         ...p.colors,
@@ -214,20 +349,26 @@ export const searchCatalog = cache(async (query: string): Promise<CatalogProduct
     .map((p) => mapToCatalog(p));
 });
 
-export const getLatestBlogPosts = cache(async (take = 3) => {
-  return withDb("catalog.latestBlogPosts", [], () =>
-    db.blogPost.findMany({
-      where: { published: true },
-      orderBy: { publishedAt: "desc" },
-      take,
-      select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
-    }),
+export const getLatestBlogPosts = cache(async (take = 3): Promise<BlogPost[]> => {
+  return withData("catalog.latestBlogPosts", [] as BlogPost[], async () =>
+    (
+      await listRows(T.blogPosts, [Query.equal("published", true), Query.orderDesc("publishedAt"), Query.limit(take)], {
+        all: false,
+      })
+    ).map(mapBlogPost),
   );
 });
 
 export const getAllProductSlugs = cache(async (): Promise<string[]> => {
-  const rows = await withDb("catalog.productSlugs", [] as { slug: string }[], () =>
-    db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true } }),
+  const rows = await withData(
+    "catalog.productSlugs",
+    [] as string[],
+    async () => {
+      const products = (await listRows(T.products, [Query.equal("isActive", true), Query.isNull("archivedAt")])).map(mapProduct);
+      return products.map((p) => p.slug);
+    },
   );
-  return rows.map((r) => r.slug);
+  return rows;
 });
+
+export type { BlogPost };

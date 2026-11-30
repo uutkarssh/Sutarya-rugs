@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { getRow, listRows, T } from "@/lib/appwrite/tables";
+import { mapProduct, mapProfile, mapReview } from "@/lib/appwrite/models";
 import { ReviewModeration } from "@/components/admin/review-moderation";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
@@ -13,14 +15,37 @@ export default async function AdminReviewsPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const reviews = await db.review.findMany({
-    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-    take: 200,
-    include: {
-      product: { select: { name: true, slug: true } },
-      profile: { select: { name: true, email: true } },
-    },
-  });
+  const reviewRows = await listRows(T.reviews, [
+    Query.orderAsc("status"),
+    Query.orderDesc("$createdAt"),
+    Query.limit(200),
+  ], { all: false });
+  const reviews = reviewRows.map(mapReview);
+  if (reviews.length === 0) return <ReviewModeration reviews={[]} />;
 
-  return <ReviewModeration reviews={reviews} />;
+  const [productRows, profileRows] = await Promise.all([
+    Promise.all([...new Set(reviews.map((r) => r.productId))].map((id) => getRow(T.products, id))),
+    Promise.all([...new Set(reviews.map((r) => r.profileId))].map((id) => getRow(T.profiles, id))),
+  ]);
+  const products = productRows.filter((r): r is NonNullable<typeof r> => r !== null).map(mapProduct);
+  const profiles = profileRows.filter((r): r is NonNullable<typeof r> => r !== null).map(mapProfile);
+
+  return (
+    <ReviewModeration
+      reviews={reviews.map((review) => {
+        const product = products.find((p) => p.id === review.productId);
+        const profile = profiles.find((p) => p.id === review.profileId);
+        return {
+          id: review.id,
+          rating: review.rating,
+          title: review.title,
+          body: review.body,
+          status: review.status,
+          createdAt: review.createdAt,
+          product: { name: product?.name ?? "", slug: product?.slug ?? "" },
+          profile: { name: profile?.name ?? "", email: profile?.email ?? "" },
+        };
+      })}
+    />
+  );
 }

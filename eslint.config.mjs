@@ -19,9 +19,9 @@ const eslintConfig = [
     },
   },
   {
-    // Service-role key guard (spec Section H): client directories must never
-    // import the service-role module. Server files are protected at BUILD
-    // time by the `server-only` package imported inside the module itself.
+    // API-key guard (spec Section H): client directories must never import
+    // the server-only Appwrite modules. Server files are protected at BUILD
+    // time by the `server-only` package imported inside the modules themselves.
     files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
@@ -29,8 +29,8 @@ const eslintConfig = [
         {
           patterns: [
             {
-              group: ["**/lib/supabase/admin"],
-              message: "The service-role Supabase client is server-only. Import lib/supabase/server instead.",
+              group: ["**/lib/appwrite/client", "**/lib/appwrite/tables", "**/lib/appwrite/models", "**/lib/appwrite/storage", "**/lib/db"],
+              message: "The Appwrite admin client is server-only (it carries the API key). Use server actions instead.",
             },
           ],
         },

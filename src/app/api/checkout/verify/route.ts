@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { findRow, getRow, runTransaction, T } from "@/lib/appwrite/tables";
+import { mapOrder, mapPayment, jsonText } from "@/lib/appwrite/models";
 import { verifyPaymentSchema } from "@/lib/validation/checkout";
 import { verifyCheckoutSignature } from "@/lib/razorpay";
 
@@ -9,6 +11,7 @@ import { verifyCheckoutSignature } from "@/lib/razorpay";
  * signature SERVER-SIDE (spec Section K.2) before anything is marked paid.
  * Idempotent: verifying the same payment twice is a no-op (spec Section K.4).
  */
+
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
@@ -36,19 +39,24 @@ export async function POST(request: NextRequest) {
   }
 
   // Find the local order + payment record for this Razorpay order id.
-  const payment = await db.payment.findFirst({
-    where: { razorpayOrderId, order: { orderNumber } },
-    include: { order: true },
-  });
-  if (!payment) {
+  const paymentRow = await findRow(T.payments, [Query.equal("razorpayOrderId", razorpayOrderId)]);
+  if (!paymentRow) {
     return NextResponse.json({ error: "No matching order found for this payment." }, { status: 404 });
   }
-  const order = payment.order;
+  const payment = mapPayment(paymentRow);
+  const orderRow = await getRow(T.orders, payment.orderId);
+  if (!orderRow) {
+    return NextResponse.json({ error: "No matching order found for this payment." }, { status: 404 });
+  }
+  const order = mapOrder(orderRow);
+  if (order.orderNumber !== orderNumber) {
+    return NextResponse.json({ error: "No matching order found for this payment." }, { status: 404 });
+  }
 
   // IDEMPOTENCY: already processed?
-  const existing = await db.payment.findFirst({ where: { razorpayPaymentId } });
-  if (existing && existing.id !== payment.id) {
-    console.error(`[verify] payment id ${razorpayPaymentId} already used by payment ${existing.id}`);
+  const existing = await findRow(T.payments, [Query.equal("razorpayPaymentId", razorpayPaymentId)]);
+  if (existing && existing.$id !== payment.id) {
+    console.error(`[verify] payment id ${razorpayPaymentId} already used by payment ${existing.$id}`);
   }
   if (order.paymentStatus === "PAID") {
     return NextResponse.json({ ok: true, orderNumber, alreadyVerified: true });
@@ -57,23 +65,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "This order is already settled with a different payment." }, { status: 409 });
   }
 
-  await db.$transaction(async (tx) => {
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        razorpayPaymentId,
-        signature,
-        status: "CAPTURED",
-        rawPayload: { source: "checkout_verify", razorpayOrderId, razorpayPaymentId },
-      },
+  await runTransaction(async (tx) => {
+    await tx.update(T.payments, payment.id, {
+      razorpayPaymentId,
+      signature,
+      status: "CAPTURED",
+      rawPayload: jsonText({ source: "checkout_verify", razorpayOrderId, razorpayPaymentId }),
     });
     if (order.status === "PENDING_PAYMENT") {
-      await tx.order.update({
-        where: { id: order.id },
-        data: { paymentStatus: "PAID", status: "CONFIRMED" },
-      });
-      await tx.orderEvent.create({
-        data: { orderId: order.id, status: "CONFIRMED", note: "Payment verified (Razorpay checkout)" },
+      await tx.update(T.orders, order.id, { paymentStatus: "PAID", status: "CONFIRMED" });
+      await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
+        orderId: order.id,
+        status: "CONFIRMED",
+        note: "Payment verified (Razorpay checkout)",
+        createdByAdminId: null,
       });
     }
   });

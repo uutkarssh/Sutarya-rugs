@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapSitePage } from "@/lib/appwrite/models";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,7 +17,7 @@ export default async function AdminPagesPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const pages = await db.sitePage.findMany({ orderBy: { updatedAt: "desc" } });
+  const pages = (await listRows(T.sitePages, [Query.orderDesc("$updatedAt")])).map(mapSitePage);
 
   return (
     <div className="space-y-6">
@@ -47,7 +49,7 @@ export default async function AdminPagesPage() {
                   <span className="block text-xs text-muted-foreground">/pages/{page.slug}</span>
                 </TableCell>
                 <TableCell>{page.published ? <Badge variant="success">Published</Badge> : <Badge variant="secondary">Hidden</Badge>}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{new Date(page.updatedAt).toLocaleDateString("en-IN")}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{page.updatedAt.toLocaleDateString("en-IN")}</TableCell>
                 <TableCell className="text-right">
                   <Button asChild variant="outline" size="sm">
                     <Link href={`/pages/${page.slug}`} target="_blank" rel="noopener noreferrer">View</Link>

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { Prisma } from "@prisma/client";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapCollection, mapImage, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { getStoreSettings } from "@/lib/settings";
 import { AdminProductTable } from "@/components/admin/product-table";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
 
   const sp = await searchParams;
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k][0] : (sp[k] as string | undefined)) ?? "";
-  const q = one("q").trim();
+  const q = one("q").trim().toLowerCase();
   const collection = one("collection");
   const status = one("status") || "all";
   const stock = one("stock");
@@ -30,46 +31,50 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const pageSize = 20;
 
   const settings = await getStoreSettings();
-  const collections = await db.collection.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true } });
-
-  const where: Prisma.ProductWhereInput = {
-    AND: [
-      q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { slug: { contains: q, mode: "insensitive" } }] } : {},
-      collection ? { collectionId: collection } : {},
-      status === "active" ? { isActive: true, archivedAt: null } : {},
-      status === "inactive" ? { isActive: false, archivedAt: null } : {},
-      status === "archived" ? { archivedAt: { not: null } } : {},
-      stock === "low"
-        ? { variants: { some: { stock: { lte: settings.lowStockThreshold } } } }
-        : {},
-    ],
-  };
-
-  const [products, total] = await Promise.all([
-    db.product.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        collection: { select: { name: true } },
-        variants: { select: { pricePaise: true, stock: true } },
-        images: { where: { isPrimary: true }, take: 1, select: { url: true, alt: true } },
-      },
-    }),
-    db.product.count({ where }),
+  const [collectionRows, productRows, variantRows, imageRows] = await Promise.all([
+    listRows(T.collections, [Query.orderAsc("sortOrder")]),
+    listRows(T.products, [Query.orderDesc("$updatedAt")]),
+    listRows(T.productVariants, []),
+    listRows(T.productImages, [Query.equal("isPrimary", true)]),
   ]);
+  const collections = collectionRows.map(mapCollection);
+  const products = productRows.map(mapProduct);
+  const variants = variantRows.map(mapVariant);
+  const images = imageRows.map(mapImage);
 
-  const rows = products.map((p) => {
-    const totalStock = p.variants.reduce((sum, v) => sum + v.stock, 0);
-    const minPrice = p.variants.length ? Math.min(...p.variants.map((v) => v.pricePaise)) : null;
+  // Filter / paginate in memory (store scale is hundreds of products — the
+  // same approach the storefront catalogue uses; keeps filters shareable).
+  const filtered = products.filter((p) => {
+    if (q !== "" && !p.name.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q)) return false;
+    if (collection && collection !== "all" && p.collectionId !== collection) return false;
+    if (status === "active" && !(p.isActive && p.archivedAt === null)) return false;
+    if (status === "inactive" && !(p.isActive === false && p.archivedAt === null)) return false;
+    if (status === "archived" && p.archivedAt === null) return false;
+    if (stock === "low") {
+      const productVariants = variants.filter((v) => v.productId === p.id);
+      const low = productVariants.length > 0 && productVariants.every((v) => v.stock <= settings.lowStockThreshold);
+      if (!low) return false;
+    }
+    return true;
+  });
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pageProducts = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  const collectionNameById = new Map(collections.map((c) => [c.id, c.name]));
+
+  const rows = pageProducts.map((p) => {
+    const productVariants = variants.filter((v) => v.productId === p.id);
+    const primary = images.find((img) => img.productId === p.id);
+    const totalStock = productVariants.reduce((sum, v) => sum + v.stock, 0);
+    const minPrice = productVariants.length ? Math.min(...productVariants.map((v) => v.pricePaise)) : null;
     return {
       id: p.id,
       name: p.name,
       slug: p.slug,
-      collection: p.collection.name,
-      imageUrl: p.images[0]?.url ?? null,
-      imageAlt: p.images[0]?.alt ?? p.name,
+      collection: collectionNameById.get(p.collectionId) ?? "",
+      imageUrl: primary?.url ?? null,
+      imageAlt: primary?.alt ?? p.name,
       minPrice,
       totalStock,
       isActive: p.isActive,
@@ -77,8 +82,6 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
       isFeatured: p.isFeatured,
     };
   });
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="space-y-6">

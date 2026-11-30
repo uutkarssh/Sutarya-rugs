@@ -116,10 +116,10 @@ export function AdminShell({
 
   async function logout() {
     try {
-      const { getSupabaseBrowser } = await import("@/lib/supabase/browser");
-      await getSupabaseBrowser().auth.signOut();
+      const { signOutAction } = await import("@/lib/appwrite/auth-actions");
+      await signOutAction();
     } catch {
-      // Supabase not configured — still leave the admin area locally.
+      // Appwrite not configured — still leave the admin area locally.
     }
     toast.success("Signed out");
     router.push("/");

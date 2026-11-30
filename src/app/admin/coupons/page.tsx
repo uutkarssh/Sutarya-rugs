@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapCoupon } from "@/lib/appwrite/models";
 import { CouponManager } from "@/components/admin/coupon-manager";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
@@ -12,6 +14,6 @@ export default async function AdminCouponsPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const coupons = await db.coupon.findMany({ orderBy: { createdAt: "desc" } });
+  const coupons = (await listRows(T.coupons, [Query.orderDesc("$createdAt")])).map(mapCoupon);
   return <CouponManager coupons={coupons} />;
 }

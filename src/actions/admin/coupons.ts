@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { createRow, deleteRow, findRow, getRow, listRows, T, updateRow } from "@/lib/appwrite/tables";
+import { mapCoupon } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import type { ActionResult } from "@/actions/admin/products";
 
@@ -65,32 +67,32 @@ export async function createCoupon(payload: unknown): Promise<ActionResult> {
   }
   const d = parsed.data;
 
-  const existing = await db.coupon.findUnique({ where: { code: d.code } });
+  const existing = await findRow(T.coupons, [Query.equal("code", d.code)]);
   if (existing) return { ok: false, error: `Coupon ${d.code} already exists.` };
 
-  const coupon = await db.coupon.create({
-    data: {
-      code: d.code,
-      type: d.type,
-      value: d.type === "PERCENT" ? Math.round(Number(d.valueRupees)) : parsePaise(d.valueRupees),
-      minOrderPaise: parsePaise(d.minOrderRupees),
-      maxDiscountPaise: d.maxDiscountRupees ? parsePaise(d.maxDiscountRupees) : null,
-      usageLimit: d.usageLimit ? Number(d.usageLimit) : null,
-      startsAt: d.startsAt ? new Date(d.startsAt) : null,
-      expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
-      isActive: d.isActive,
-    },
+  const couponId = ID.unique();
+  await createRow(T.coupons, couponId, {
+    code: d.code,
+    type: d.type,
+    value: d.type === "PERCENT" ? Math.round(Number(d.valueRupees)) : parsePaise(d.valueRupees),
+    minOrderPaise: parsePaise(d.minOrderRupees),
+    maxDiscountPaise: d.maxDiscountRupees ? parsePaise(d.maxDiscountRupees) : null,
+    usageLimit: d.usageLimit ? Number(d.usageLimit) : null,
+    usedCount: 0,
+    startsAt: d.startsAt ? new Date(d.startsAt).toISOString() : null,
+    expiresAt: d.expiresAt ? new Date(d.expiresAt).toISOString() : null,
+    isActive: d.isActive,
   });
 
   await writeAudit({
     actorProfileId: admin.id,
     action: "coupon.create",
     entityType: "Coupon",
-    entityId: coupon.id,
-    diff: { code: coupon.code },
+    entityId: couponId,
+    diff: { code: d.code },
   });
   revalidatePath("/admin/coupons");
-  return { ok: true, id: coupon.id };
+  return { ok: true, id: couponId };
 }
 
 export async function updateCoupon(id: string, payload: unknown): Promise<ActionResult> {
@@ -101,26 +103,24 @@ export async function updateCoupon(id: string, payload: unknown): Promise<Action
   }
   const d = parsed.data;
 
-  const existing = await db.coupon.findUnique({ where: { id } });
-  if (!existing) return { ok: false, error: "Coupon not found." };
+  const existingRow = await getRow(T.coupons, id);
+  if (!existingRow) return { ok: false, error: "Coupon not found." };
+  const existing = mapCoupon(existingRow);
   if (d.code !== existing.code) {
-    const clash = await db.coupon.findFirst({ where: { code: d.code, NOT: { id } } });
-    if (clash) return { ok: false, error: `Coupon ${d.code} already exists.` };
+    const clash = await findRow(T.coupons, [Query.equal("code", d.code)]);
+    if (clash && clash.$id !== id) return { ok: false, error: `Coupon ${d.code} already exists.` };
   }
 
-  await db.coupon.update({
-    where: { id },
-    data: {
-      code: d.code,
-      type: d.type,
-      value: d.type === "PERCENT" ? Math.round(Number(d.valueRupees)) : parsePaise(d.valueRupees),
-      minOrderPaise: parsePaise(d.minOrderRupees),
-      maxDiscountPaise: d.maxDiscountRupees ? parsePaise(d.maxDiscountRupees) : null,
-      usageLimit: d.usageLimit ? Number(d.usageLimit) : null,
-      startsAt: d.startsAt ? new Date(d.startsAt) : null,
-      expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
-      isActive: d.isActive,
-    },
+  await updateRow(T.coupons, id, {
+    code: d.code,
+    type: d.type,
+    value: d.type === "PERCENT" ? Math.round(Number(d.valueRupees)) : parsePaise(d.valueRupees),
+    minOrderPaise: parsePaise(d.minOrderRupees),
+    maxDiscountPaise: d.maxDiscountRupees ? parsePaise(d.maxDiscountRupees) : null,
+    usageLimit: d.usageLimit ? Number(d.usageLimit) : null,
+    startsAt: d.startsAt ? new Date(d.startsAt).toISOString() : null,
+    expiresAt: d.expiresAt ? new Date(d.expiresAt).toISOString() : null,
+    isActive: d.isActive,
   });
   await writeAudit({
     actorProfileId: admin.id,
@@ -135,26 +135,27 @@ export async function updateCoupon(id: string, payload: unknown): Promise<Action
 
 export async function deleteCoupon(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const coupon = await db.coupon.findUnique({ where: { id } });
-  if (!coupon) return { ok: false, error: "Coupon not found." };
+  const couponRow = await getRow(T.coupons, id);
+  if (!couponRow) return { ok: false, error: "Coupon not found." };
+  const coupon = mapCoupon(couponRow);
 
   // Coupons referenced by orders are deactivated rather than deleted, so
   // order history keeps its context.
-  const usedByOrders = await db.order.count({ where: { couponCode: coupon.code } });
-  if (usedByOrders > 0) {
-    await db.coupon.update({ where: { id }, data: { isActive: false } });
+  const usedByOrders = await listRows(T.orders, [Query.equal("couponCode", coupon.code), Query.limit(1)], { all: false });
+  if (usedByOrders.length > 0) {
+    await updateRow(T.coupons, id, { isActive: false });
     await writeAudit({
       actorProfileId: admin.id,
       action: "coupon.deactivate",
       entityType: "Coupon",
       entityId: id,
-      diff: { code: coupon.code, reason: `used by ${usedByOrders} orders` },
+      diff: { code: coupon.code, reason: "used by one or more orders" },
     });
     revalidatePath("/admin/coupons");
-    return { ok: false, error: `This coupon is used by ${usedByOrders} order(s) — deactivated instead of deleted.` };
+    return { ok: false, error: "This coupon is used by order(s) — deactivated instead of deleted." };
   }
 
-  await db.coupon.delete({ where: { id } });
+  await deleteRow(T.coupons, id);
   await writeAudit({
     actorProfileId: admin.id,
     action: "coupon.delete",

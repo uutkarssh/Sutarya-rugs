@@ -1,59 +1,62 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
+import { Account, Client } from "node-appwrite";
 
 import { ensureProfile } from "@/lib/auth/profile";
-import { getPublicSupabaseConfig } from "@/lib/env";
+import { isDbConfigured, OAUTH_STATE_COOKIE, requireAppwriteConfig, SESSION_COOKIE, sessionCookieOptions } from "@/lib/appwrite/client";
 
 /**
- * Auth callback: exchanges the Supabase code for a session (Google sign-in,
- * email verification, password reset) and idempotently creates the Profile
- * row on first login. Session cookies are persisted through the cookies()
- * API, which route handlers can write to.
+ * Auth callback (Appwrite OAuth): Google sign-in lands here with
+ * `userId`, `secret` and `state` query params. The state is checked against
+ * the httpOnly cookie set when the flow started (CSRF protection), the
+ * session is created server-side, and our own session cookie is set.
+ * Idempotently creates the Profile row on first login.
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get("code");
-  const nextParam = searchParams.get("next") ?? "/";
-  // Only allow internal redirects.
-  const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+  const userId = searchParams.get("userId");
+  const secret = searchParams.get("secret");
+  const state = searchParams.get("state");
 
-  const config = getPublicSupabaseConfig();
-  if (!config) {
+  if (!isDbConfigured()) {
     return NextResponse.redirect(`${origin}/login?error=auth_not_configured`);
   }
-
-  if (!code) {
+  if (!userId || !secret) {
     return NextResponse.redirect(`${origin}/login?error=missing_code`);
   }
 
+  const cookieStore = await cookies();
+  const stateCookie = cookieStore.get(OAUTH_STATE_COOKIE)?.value;
+  cookieStore.delete(OAUTH_STATE_COOKIE);
+
+  // The state cookie holds "<random>|<nextPath>"; only accept a sign-in this
+  // browser started. Defaults to home when no cookie is present (e.g. an
+  // Appwrite-initiated flow without our start action) — but mismatched state
+  // values are rejected.
+  const [expectedState, nextPath = "/"] = (stateCookie ?? "|/").split("|");
+  const next = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+  if (stateCookie && state !== expectedState) {
+    return NextResponse.redirect(`${origin}/login?error=state_mismatch`);
+  }
+
   try {
-    const { createServerClient } = await import("@supabase/ssr");
-    const cookieStore = await cookies();
+    // createSession needs an API-key context (official Appwrite SSR pattern).
+    const { endpoint, projectId, apiKey } = requireAppwriteConfig();
+    const client = new Client().setEndpoint(endpoint).setProject(projectId).setKey(apiKey);
+    const account = new Account(client);
+    const session = await account.createSession({ userId, secret });
 
-    const supabase = createServerClient(config.url, config.anonKey, {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
-          }
-        },
-      },
-    });
+    cookieStore.set(SESSION_COOKIE, session.secret, sessionCookieOptions());
 
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error || !data.user?.email) {
-      return NextResponse.redirect(`${origin}/login?error=invalid_code`);
-    }
+    const user = await new Account(
+      new Client().setEndpoint(endpoint).setProject(projectId).setSession(session.secret),
+    ).get();
 
-    // Idempotent profile creation/linking (never touches role).
+    // Idempotent profile creation (never touches role).
     await ensureProfile({
-      id: data.user.id,
-      email: data.user.email,
-      name: (data.user.user_metadata?.name as string | undefined) ?? null,
-      phone: (data.user.user_metadata?.phone as string | undefined) ?? null,
+      id: user.$id,
+      email: user.email ?? "",
+      name: user.name ?? null,
     });
 
     return NextResponse.redirect(`${origin}${next}`);

@@ -1,8 +1,10 @@
 import "server-only";
 
 import { z } from "zod";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { findRow, listRows, T } from "@/lib/appwrite/tables";
+import { mapOrder, mapOrderEvent, mapOrderItem } from "@/lib/appwrite/models";
 
 /**
  * Order tracking (spec Section I + K.7): the order number ALONE is never
@@ -38,14 +40,12 @@ export async function trackOrder(
   }
   const { orderNumber, contact } = parsed.data;
 
-  const order = await db.order.findUnique({
-    where: { orderNumber },
-    include: { items: true, events: { orderBy: { createdAt: "asc" } } },
-  });
-  if (!order) {
+  const raw = await findRow(T.orders, [Query.equal("orderNumber", orderNumber)]);
+  if (!raw) {
     // Do not reveal whether the order exists.
     return { ok: false, error: "No order found for that number and contact." };
   }
+  const order = mapOrder(raw);
 
   // The contact must match the order's email or phone (last 10 digits).
   const contactDigits = contact.replace(/\D/g, "").slice(-10);
@@ -54,6 +54,11 @@ export async function trackOrder(
   if (!emailMatch && !phoneMatch) {
     return { ok: false, error: "No order found for that number and contact." };
   }
+
+  const [itemRows, eventRows] = await Promise.all([
+    listRows(T.orderItems, [Query.equal("orderId", order.id)]),
+    listRows(T.orderEvents, [Query.equal("orderId", order.id), Query.orderAsc("$createdAt")]),
+  ]);
 
   return {
     ok: true,
@@ -65,8 +70,8 @@ export async function trackOrder(
       placedAt: order.createdAt.toISOString(),
       courierName: order.courierName,
       trackingNumber: order.trackingNumber,
-      items: order.items.map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, quantity: i.quantity })),
-      timeline: order.events.map((e) => ({ status: e.status, note: e.note, at: e.createdAt.toISOString() })),
+      items: itemRows.map(mapOrderItem).map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, quantity: i.quantity })),
+      timeline: eventRows.map(mapOrderEvent).map((e) => ({ status: e.status, note: e.note, at: e.createdAt.toISOString() })),
     },
   };
 }

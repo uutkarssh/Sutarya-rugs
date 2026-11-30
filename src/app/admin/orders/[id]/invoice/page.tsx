@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getOrderById } from "@/lib/orders-data";
 import { getStoreSettings } from "@/lib/settings";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
@@ -19,13 +19,11 @@ export default async function InvoicePage({ params }: { params: Params }) {
   await requireAdmin();
 
   const { id } = await params;
-  const [order, settings] = await Promise.all([
-    db.order.findUnique({ where: { id }, include: { items: true, payments: true } }),
-    getStoreSettings(),
-  ]);
-  if (!order) notFound();
+  const [withRelations, settings] = await Promise.all([getOrderById(id), getStoreSettings()]);
+  if (!withRelations) notFound();
+  const { order, items, payments } = withRelations;
 
-  const address = order.shippingAddress as { name: string; line1: string; line2: string | null; city: string; state: string; pincode: string; country: string };
+  const address = order.shippingAddress;
   return (
     <div className="mx-auto max-w-2xl bg-card p-8 text-sm print:p-0">
       <div className="flex items-start justify-between">
@@ -57,7 +55,7 @@ export default async function InvoicePage({ params }: { params: Params }) {
           <p className="text-muted-foreground">
             {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online (Razorpay)"}<br />
             Status: {order.paymentStatus}
-            {order.payments[0]?.razorpayPaymentId ? ` · ${order.payments[0].razorpayPaymentId}` : ""}
+            {payments[0]?.razorpayPaymentId ? ` · ${payments[0].razorpayPaymentId}` : ""}
           </p>
         </div>
       </div>
@@ -72,7 +70,7 @@ export default async function InvoicePage({ params }: { params: Params }) {
           </tr>
         </thead>
         <tbody>
-          {order.items.map((item) => (
+          {items.map((item) => (
             <tr key={item.id} className="border-b border-border/60">
               <td className="py-2">
                 {item.productName}

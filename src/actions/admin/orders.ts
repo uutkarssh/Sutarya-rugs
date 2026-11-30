@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { Operator, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { createRow, getRow, listRows, runTransaction, T, updateRow, ROW_ID_PATTERN } from "@/lib/appwrite/tables";
+import { mapOrder, mapOrderItem, jsonText } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import { canTransition, shouldRestoreStock } from "@/lib/orders-status";
 import type { ActionResult } from "@/actions/admin/products";
@@ -12,11 +14,11 @@ import type { ActionResult } from "@/actions/admin/products";
 /**
  * Admin order actions (spec Section J). Every mutation checks requireAdmin(),
  * enforces allowed status transitions, restores stock on qualifying
- * cancellations, and writes the audit log.
+ * cancellations (atomic increments), and writes the audit log.
  */
 
 const statusSchema = z.object({
-  orderId: z.string().cuid(),
+  orderId: z.string().regex(ROW_ID_PATTERN, "Invalid order id"),
   status: z.enum([
     "PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED",
     "CANCELLED", "RETURN_REQUESTED", "RETURNED",
@@ -30,43 +32,34 @@ export async function updateOrderStatus(payload: unknown): Promise<ActionResult>
   const parsed = statusSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
 
-  const order = await db.order.findUnique({ where: { id: parsed.data.orderId }, include: { items: true } });
-  if (!order) return { ok: false, error: "Order not found." };
+  const orderRow = await getRow(T.orders, parsed.data.orderId);
+  if (!orderRow) return { ok: false, error: "Order not found." };
+  const order = mapOrder(orderRow);
+  const itemRows = await listRows(T.orderItems, [Query.equal("orderId", order.id)]);
+  const items = itemRows.map(mapOrderItem);
 
   const to = parsed.data.status;
   if (!canTransition(order.status, to)) {
     return { ok: false, error: `Cannot move an order from ${order.status} to ${to}.` };
   }
 
-  await db.$transaction(async (tx) => {
+  const restoreStock = to === "CANCELLED" && shouldRestoreStock(order.status);
+  await runTransaction(async (tx) => {
     // Stock restore on cancellation of un-fulfilled orders (spec K.3).
-    if (to === "CANCELLED" && shouldRestoreStock(order.status)) {
-      for (const item of order.items) {
+    if (restoreStock) {
+      for (const item of items) {
         if (item.variantId) {
-          await tx.productVariant.update({
-            where: { id: item.variantId },
-            data: { stock: { increment: item.quantity } },
-          });
+          await tx.update(T.productVariants, item.variantId, { stock: Operator.increment(item.quantity) });
         }
       }
     }
 
-    await tx.order.update({
-      where: { id: order.id },
-      data: {
-        status: to,
-        // A cancelled order that was paid keeps its payment status for
-        // refund handling; unpaid online orders become FAILED implicitly
-        // through the webhook only.
-      },
-    });
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        status: to,
-        note: parsed.data.note || null,
-        createdByAdminId: admin.id,
-      },
+    await tx.update(T.orders, order.id, { status: to });
+    await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
+      orderId: order.id,
+      status: to,
+      note: parsed.data.note || null,
+      createdByAdminId: admin.id,
     });
   });
 
@@ -75,7 +68,7 @@ export async function updateOrderStatus(payload: unknown): Promise<ActionResult>
     action: "order.status",
     entityType: "Order",
     entityId: order.id,
-    diff: { orderNumber: order.orderNumber, from: order.status, to, stockRestored: to === "CANCELLED" && shouldRestoreStock(order.status) },
+    diff: { orderNumber: order.orderNumber, from: order.status, to, stockRestored: restoreStock },
   });
 
   revalidatePath("/admin/orders");
@@ -84,7 +77,7 @@ export async function updateOrderStatus(payload: unknown): Promise<ActionResult>
 }
 
 const trackingSchema = z.object({
-  orderId: z.string().cuid(),
+  orderId: z.string().regex(ROW_ID_PATTERN, "Invalid order id"),
   courierName: z.string().trim().min(1, "Courier name required").max(80),
   trackingNumber: z.string().trim().min(3, "Tracking number required").max(80),
 }).strict();
@@ -95,20 +88,16 @@ export async function setOrderTracking(payload: unknown): Promise<ActionResult> 
   const parsed = trackingSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
 
-  const order = await db.order.findUnique({ where: { id: parsed.data.orderId } });
-  if (!order) return { ok: false, error: "Order not found." };
+  const orderRow = await getRow(T.orders, parsed.data.orderId);
+  if (!orderRow) return { ok: false, error: "Order not found." };
+  const order = mapOrder(orderRow);
 
-  await db.order.update({
-    where: { id: order.id },
-    data: { courierName: parsed.data.courierName, trackingNumber: parsed.data.trackingNumber },
-  });
-  await db.orderEvent.create({
-    data: {
-      orderId: order.id,
-      status: order.status,
-      note: `Tracking set: ${parsed.data.courierName} ${parsed.data.trackingNumber}`,
-      createdByAdminId: admin.id,
-    },
+  await updateRow(T.orders, order.id, { courierName: parsed.data.courierName, trackingNumber: parsed.data.trackingNumber });
+  await createRow(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
+    orderId: order.id,
+    status: order.status,
+    note: `Tracking set: ${parsed.data.courierName} ${parsed.data.trackingNumber}`,
+    createdByAdminId: admin.id,
   });
   await writeAudit({
     actorProfileId: admin.id,
@@ -122,7 +111,7 @@ export async function setOrderTracking(payload: unknown): Promise<ActionResult> 
   return { ok: true };
 }
 
-const codPaidSchema = z.object({ orderId: z.string().cuid() }).strict();
+const codPaidSchema = z.object({ orderId: z.string().regex(ROW_ID_PATTERN, "Invalid order id") }).strict();
 
 /** Mark a COD order as paid (money collected at the door). */
 export async function markCodPaid(payload: unknown): Promise<ActionResult> {
@@ -130,22 +119,29 @@ export async function markCodPaid(payload: unknown): Promise<ActionResult> {
   const parsed = codPaidSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: "Invalid input." };
 
-  const order = await db.order.findUnique({ where: { id: parsed.data.orderId } });
-  if (!order) return { ok: false, error: "Order not found." };
+  const orderRow = await getRow(T.orders, parsed.data.orderId);
+  if (!orderRow) return { ok: false, error: "Order not found." };
+  const order = mapOrder(orderRow);
   if (order.paymentMethod !== "COD") return { ok: false, error: "Not a COD order." };
   if (order.paymentStatus === "PAID") return { ok: false, error: "Already marked paid." };
 
-  await db.order.update({ where: { id: order.id }, data: { paymentStatus: "PAID" } });
-  await db.orderEvent.create({
-    data: { orderId: order.id, status: order.status, note: "COD payment collected", createdByAdminId: admin.id },
-  });
-  await db.payment.create({
-    data: {
+  await runTransaction(async (tx) => {
+    await tx.update(T.orders, order.id, { paymentStatus: "PAID" });
+    await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
       orderId: order.id,
+      status: order.status,
+      note: "COD payment collected",
+      createdByAdminId: admin.id,
+    });
+    await tx.create(T.payments, crypto.randomUUID().replace(/-/g, ""), {
+      orderId: order.id,
+      razorpayOrderId: null,
+      razorpayPaymentId: null,
+      signature: null,
       amountPaise: order.totalPaise,
       status: "CAPTURED",
-      rawPayload: { source: "admin_cod_collected", method: "COD" },
-    },
+      rawPayload: jsonText({ source: "admin_cod_collected", method: "COD" }),
+    });
   });
   await writeAudit({
     actorProfileId: admin.id,
@@ -160,7 +156,7 @@ export async function markCodPaid(payload: unknown): Promise<ActionResult> {
 }
 
 const notesSchema = z.object({
-  orderId: z.string().cuid(),
+  orderId: z.string().regex(ROW_ID_PATTERN, "Invalid order id"),
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
 }).strict();
 
@@ -170,10 +166,11 @@ export async function setOrderNotes(payload: unknown): Promise<ActionResult> {
   const parsed = notesSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: "Invalid input." };
 
-  const order = await db.order.findUnique({ where: { id: parsed.data.orderId } });
-  if (!order) return { ok: false, error: "Order not found." };
+  const orderRow = await getRow(T.orders, parsed.data.orderId);
+  if (!orderRow) return { ok: false, error: "Order not found." };
+  const order = mapOrder(orderRow);
 
-  await db.order.update({ where: { id: order.id }, data: { notes: parsed.data.notes || null } });
+  await updateRow(T.orders, order.id, { notes: parsed.data.notes || null });
   await writeAudit({
     actorProfileId: admin.id,
     action: "order.notes",

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { getSupabaseBrowser } from "@/lib/supabase/browser";
+import { requestPasswordResetAction } from "@/lib/appwrite/auth-actions";
 import { forgotPasswordSchema, type ForgotPasswordInput } from "@/lib/validation/auth";
 
 export function ForgotPasswordForm() {
@@ -26,14 +26,7 @@ export function ForgotPasswordForm() {
   async function onSubmit(values: ForgotPasswordInput) {
     setBusy(true);
     try {
-      const supabase = getSupabaseBrowser();
-      const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
-        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-      });
-      if (error) {
-        toast.error("Could not send the reset email", { description: error.message });
-        return;
-      }
+      await requestPasswordResetAction(values);
       setSent(true);
     } catch {
       toast.error("Could not send the reset email", { description: "Authentication is not configured on this deployment." });

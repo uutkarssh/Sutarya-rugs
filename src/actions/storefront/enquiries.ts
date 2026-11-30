@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { createRow, T } from "@/lib/appwrite/tables";
 
 /**
  * Public enquiry submission (spec Section I): custom order, wholesale and
@@ -21,7 +21,7 @@ const enquirySchema = z
       .refine((v) => v === "" || /^[6-9]\d{9}$/.test(v.replace(/\D/g, "").replace(/^(91|0)/, "")), "Enter a valid 10-digit mobile number"),
     message: z.string().trim().min(10, "Tell us a little more (at least 10 characters)").max(4000),
     desiredSize: z.string().trim().max(120).optional().or(z.literal("")),
-    attachments: z.array(z.string().url("Invalid attachment URL")).max(5).default([]),
+    attachments: z.array(z.string().max(2048)).max(5).default([]),
   })
   .strict();
 
@@ -39,17 +39,15 @@ export async function submitEnquiry(
   }
   const d = parsed.data;
 
-  await db.enquiry.create({
-    data: {
-      type: d.type,
-      name: d.name,
-      email: d.email,
-      phone: d.phone === "" ? null : d.phone.replace(/\D/g, "").replace(/^(91|0)/, ""),
-      message: d.message,
-      desiredSize: d.desiredSize || null,
-      attachments: d.attachments,
-      status: "NEW",
-    },
+  await createRow(T.enquiries, crypto.randomUUID().replace(/-/g, ""), {
+    type: d.type,
+    name: d.name,
+    email: d.email,
+    phone: d.phone === "" ? null : d.phone.replace(/\D/g, "").replace(/^(91|0)/, ""),
+    message: d.message,
+    desiredSize: d.desiredSize || null,
+    attachments: d.attachments,
+    status: "NEW",
   });
 
   revalidatePath("/admin/enquiries");

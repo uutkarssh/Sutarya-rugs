@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { Prisma } from "@prisma/client";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapOrder, mapOrderItem } from "@/lib/appwrite/models";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
@@ -27,39 +28,36 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
 
   const sp = await searchParams;
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k][0] : (sp[k] as string | undefined)) ?? "";
-  const q = one("q").trim();
+  const q = one("q").trim().toLowerCase();
   const status = one("status") || "all";
   const payment = one("payment") || "all";
   const page = Math.max(1, Number(one("page")) || 1);
   const pageSize = 20;
 
-  const where: Prisma.OrderWhereInput = {
-    AND: [
-      q
-        ? {
-            OR: [
-              { orderNumber: { contains: q, mode: "insensitive" } },
-              { email: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q } },
-            ],
-          }
-        : {},
-      status !== "all" ? { status: status as never } : {},
-      payment !== "all" ? { paymentStatus: payment as never } : {},
-    ],
-  };
-
-  const [orders, total] = await Promise.all([
-    db.order.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: { _count: { select: { items: true } } },
-    }),
-    db.order.count({ where }),
-  ]);
+  // Latest orders first; search/filter/paginate in memory (store scale is
+  // hundreds-to-low-thousands of orders — same approach as catalogue
+  // faceting, keeps filters shareable and total counts exact).
+  const allOrders = (await listRows(T.orders, [Query.orderDesc("$createdAt")])).map(mapOrder);
+  const filtered = allOrders.filter((order) => {
+    if (q !== "" && !order.orderNumber.toLowerCase().includes(q) && !order.email.toLowerCase().includes(q) && !order.phone.includes(q)) {
+      return false;
+    }
+    if (status !== "all" && order.status !== status) return false;
+    if (payment !== "all" && order.paymentStatus !== payment) return false;
+    return true;
+  });
+  const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const orders = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  // Item counts for the current page only.
+  const itemRows = orders.length
+    ? await listRows(T.orderItems, [Query.equal("orderId", orders.map((o) => o.id))])
+    : [];
+  const itemCountByOrder = new Map<string, number>();
+  for (const row of itemRows.map(mapOrderItem)) {
+    itemCountByOrder.set(row.orderId, (itemCountByOrder.get(row.orderId) ?? 0) + 1);
+  }
 
   return (
     <div className="space-y-6">
@@ -127,12 +125,12 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
                   <span className="block max-w-44 truncate">{order.email}</span>
                   <span className="block text-xs text-muted-foreground">{order.phone}</span>
                 </TableCell>
-                <TableCell>{order._count.items}</TableCell>
+                <TableCell>{itemCountByOrder.get(order.id) ?? 0}</TableCell>
                 <TableCell className="text-right font-medium">{formatPaise(order.totalPaise)}</TableCell>
                 <TableCell><Badge variant={order.status === "CANCELLED" ? "destructive" : order.status === "DELIVERED" ? "success" : "secondary"}>{ORDER_STATUS_LABELS[order.status]}</Badge></TableCell>
                 <TableCell><Badge variant={paymentBadge(order.paymentStatus) as never}>{order.paymentStatus}</Badge></TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  {new Date(order.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  {order.createdAt.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                 </TableCell>
               </TableRow>
             ))}

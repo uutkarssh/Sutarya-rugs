@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { productFileViewUrl, uploadFile } from "@/lib/appwrite/storage";
 
 /**
  * Admin-only image upload (spec Section L):
  *   - requireAdmin() inside the handler (layer 3 — never rely on UI hiding)
  *   - allowed MIME: jpeg, png, webp
  *   - max 5 MB
- *   - randomised file names, dedicated bucket
+ *   - randomised file ids, dedicated public-read bucket
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -29,11 +29,6 @@ export async function POST(request: NextRequest) {
   }
 
   const file = form.get("file");
-  const bucket = String(form.get("bucket") ?? "products");
-  if (bucket !== "products") {
-    return NextResponse.json({ error: "This route only accepts product images." }, { status: 400 });
-  }
-
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "No file received." }, { status: 400 });
   }
@@ -45,26 +40,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const supabase = getSupabaseAdmin();
-    // Random file name — never trust or echo the client filename.
+    // Random file id — never trust or echo the client filename.
     const random = crypto.randomUUID().replace(/-/g, "");
-    const path = `products/${new Date().getFullYear()}/${random}.${EXT_BY_MIME[file.type]}`;
-
     const buffer = Buffer.from(await file.arrayBuffer());
-    const { error } = await supabase.storage.from("products").upload(path, buffer, {
-      contentType: file.type,
-      upsert: false,
-    });
-    if (error) {
-      console.error("[uploads] storage error:", error.message);
-      return NextResponse.json({ error: "Storage upload failed." }, { status: 502 });
-    }
-
-    const { data } = supabase.storage.from("products").getPublicUrl(path);
-    return NextResponse.json({ url: data.publicUrl });
+    const fileId = await uploadFile(buffer, `${random}.${EXT_BY_MIME[file.type]}`, true); // public read
+    return NextResponse.json({ url: productFileViewUrl(fileId) });
   } catch (e) {
     // Env missing or storage unreachable — clear message, no internals leaked.
-    const message = e instanceof Error && e.message.includes("environment variable") ? "Storage is not configured on this deployment." : "Upload failed.";
+    const message = e instanceof Error && e.message.includes("not configured") ? "Storage is not configured on this deployment." : "Upload failed.";
     console.error("[uploads] failed:", e instanceof Error ? e.message : "unknown");
     return NextResponse.json({ error: message }, { status: 503 });
   }

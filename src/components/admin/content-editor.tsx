@@ -95,7 +95,7 @@ export function ContentEditor({
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="ce-cover">Cover image URL (optional)</Label>
-              <Input id="ce-cover" value={form.coverImage} onChange={(e) => setForm((f) => ({ ...f, coverImage: e.target.value }))} placeholder="https://…supabase.co/… or /samples/…" />
+              <Input id="ce-cover" value={form.coverImage} onChange={(e) => setForm((f) => ({ ...f, coverImage: e.target.value }))} placeholder="https://sgp.cloud.appwrite.io/… or /samples/…" />
             </div>
           </>
         )}

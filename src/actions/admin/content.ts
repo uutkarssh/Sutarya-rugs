@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { createRow, deleteRow, findRow, getRow, T, updateRow } from "@/lib/appwrite/tables";
+import { mapBlogPost, mapSitePage } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import { slugify } from "@/lib/slug";
 import type { ActionResult } from "@/actions/admin/products";
@@ -55,11 +57,12 @@ export async function saveBlogPost(id: string | null, payload: unknown): Promise
   const d = parsed.data;
 
   const desiredSlug = slugify(d.slug || d.title);
-  const clash = await db.blogPost.findFirst({
-    where: { slug: desiredSlug, ...(id ? { NOT: { id } } : {}) },
-    select: { id: true },
-  });
-  if (clash) return { ok: false, error: "That slug is already used by another post." };
+  const clash = await findRow(T.blogPosts, [Query.equal("slug", desiredSlug)]);
+  if (clash && clash.$id !== id) return { ok: false, error: "That slug is already used by another post." };
+
+  const existingRow = id ? await getRow(T.blogPosts, id) : null;
+  const existing = existingRow ? mapBlogPost(existingRow) : null;
+  if (id && !existing) return { ok: false, error: "Post not found." };
 
   const data = {
     title: d.title,
@@ -68,40 +71,37 @@ export async function saveBlogPost(id: string | null, payload: unknown): Promise
     body: d.body,
     coverImage: d.coverImage || null,
     published: d.published,
-    publishedAt: d.published ? new Date() : null,
+    publishedAt: d.published ? (existing?.publishedAt ?? new Date()).toISOString() : null,
     seoTitle: d.seoTitle || null,
     seoDescription: d.seoDescription || null,
   };
 
-  const post = id
-    ? await (async () => {
-        const existing = await db.blogPost.findUnique({ where: { id } });
-        if (!existing) throw new Error("NOT_FOUND");
-        return db.blogPost.update({
-          where: { id },
-          data: { ...data, publishedAt: d.published ? (existing.publishedAt ?? new Date()) : null },
-        });
-      })()
-    : await db.blogPost.create({ data });
+  const postId = existing ? existing.id : ID.unique();
+  if (existing) {
+    await updateRow(T.blogPosts, postId, data);
+  } else {
+    await createRow(T.blogPosts, postId, data);
+  }
 
   await writeAudit({
     actorProfileId: admin.id,
     action: id ? "blog.update" : "blog.create",
     entityType: "BlogPost",
-    entityId: post.id,
-    diff: { title: post.title, published: post.published },
+    entityId: postId,
+    diff: { title: d.title, published: d.published },
   });
-  revalidateContent(post.slug, "blog");
+  revalidateContent(desiredSlug, "blog");
   revalidatePath("/admin/blog");
-  return { ok: true, id: post.id };
+  return { ok: true, id: postId };
 }
 
 export async function deleteBlogPost(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const post = await db.blogPost.findUnique({ where: { id } });
-  if (!post) return { ok: false, error: "Post not found." };
+  const postRow = await getRow(T.blogPosts, id);
+  if (!postRow) return { ok: false, error: "Post not found." };
+  const post = mapBlogPost(postRow);
 
-  await db.blogPost.delete({ where: { id } });
+  await deleteRow(T.blogPosts, id);
   await writeAudit({
     actorProfileId: admin.id,
     action: "blog.delete",
@@ -123,11 +123,12 @@ export async function saveSitePage(id: string | null, payload: unknown): Promise
   const d = parsed.data;
 
   const desiredSlug = slugify(d.slug || d.title);
-  const clash = await db.sitePage.findFirst({
-    where: { slug: desiredSlug, ...(id ? { NOT: { id } } : {}) },
-    select: { id: true },
-  });
-  if (clash) return { ok: false, error: "That slug is already used by another page." };
+  const clash = await findRow(T.sitePages, [Query.equal("slug", desiredSlug)]);
+  if (clash && clash.$id !== id) return { ok: false, error: "That slug is already used by another page." };
+
+  const existingRow = id ? await getRow(T.sitePages, id) : null;
+  const existing = existingRow ? mapSitePage(existingRow) : null;
+  if (id && !existing) return { ok: false, error: "Page not found." };
 
   const data = {
     title: d.title,
@@ -138,32 +139,32 @@ export async function saveSitePage(id: string | null, payload: unknown): Promise
     seoDescription: d.seoDescription || null,
   };
 
-  const page = id
-    ? await (async () => {
-        const existing = await db.sitePage.findUnique({ where: { id } });
-        if (!existing) throw new Error("NOT_FOUND");
-        return db.sitePage.update({ where: { id }, data });
-      })()
-    : await db.sitePage.create({ data });
+  const pageId = existing ? existing.id : ID.unique();
+  if (existing) {
+    await updateRow(T.sitePages, pageId, data);
+  } else {
+    await createRow(T.sitePages, pageId, data);
+  }
 
   await writeAudit({
     actorProfileId: admin.id,
     action: id ? "page.update" : "page.create",
     entityType: "SitePage",
-    entityId: page.id,
-    diff: { title: page.title, published: page.published },
+    entityId: pageId,
+    diff: { title: d.title, published: d.published },
   });
-  revalidateContent(page.slug, "pages");
+  revalidateContent(desiredSlug, "pages");
   revalidatePath("/admin/pages");
-  return { ok: true, id: page.id };
+  return { ok: true, id: pageId };
 }
 
 export async function deleteSitePage(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const page = await db.sitePage.findUnique({ where: { id } });
-  if (!page) return { ok: false, error: "Page not found." };
+  const pageRow = await getRow(T.sitePages, id);
+  if (!pageRow) return { ok: false, error: "Page not found." };
+  const page = mapSitePage(pageRow);
 
-  await db.sitePage.delete({ where: { id } });
+  await deleteRow(T.sitePages, id);
   await writeAudit({
     actorProfileId: admin.id,
     action: "page.delete",

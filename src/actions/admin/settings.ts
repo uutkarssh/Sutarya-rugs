@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { upsertRow, T } from "@/lib/appwrite/tables";
+import { jsonText } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import type { ActionResult } from "@/actions/admin/products";
 
@@ -13,6 +14,9 @@ import type { ActionResult } from "@/actions/admin/products";
  * number, shipping rules (weight bands, free threshold, COD), low-stock
  * threshold. One action per settings group; every write is audited and the
  * storefront picks changes up immediately (single source of truth).
+ *
+ * Settings rows are keyed by $id = the settings key ("store", "shipping",
+ * …); the value is stored as serialized JSON text and parsed on read.
  */
 
 const storeSchema = z
@@ -101,16 +105,16 @@ const lowStockSchema = z
 
 const rupeesToPaise = (rupees: string): number => Math.round(Number(rupees) * 100);
 
+async function saveSetting(key: string, value: unknown): Promise<void> {
+  await upsertRow(T.siteSettings, key, { value: jsonText(value) });
+}
+
 export async function updateStoreSettings(payload: unknown): Promise<ActionResult> {
   const admin = await requireAdmin();
   const parsed = storeSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
-  await db.siteSetting.upsert({
-    where: { key: "store" },
-    create: { key: "store", value: parsed.data },
-    update: { value: parsed.data },
-  });
+  await saveSetting("store", parsed.data);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.store",
@@ -128,11 +132,7 @@ export async function updateAnnouncementSettings(payload: unknown): Promise<Acti
   const parsed = announcementSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
-  await db.siteSetting.upsert({
-    where: { key: "announcement" },
-    create: { key: "announcement", value: parsed.data },
-    update: { value: parsed.data },
-  });
+  await saveSetting("announcement", parsed.data);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.announcement",
@@ -160,11 +160,7 @@ export async function updateShippingSettings(payload: unknown): Promise<ActionRe
     })),
   };
 
-  await db.siteSetting.upsert({
-    where: { key: "shipping" },
-    create: { key: "shipping", value },
-    update: { value },
-  });
+  await saveSetting("shipping", value);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.shipping",
@@ -183,11 +179,7 @@ export async function updateCodSettings(payload: unknown): Promise<ActionResult>
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
   const value = { enabled: parsed.data.enabled, maxOrderPaise: rupeesToPaise(parsed.data.maxOrderRupees) };
-  await db.siteSetting.upsert({
-    where: { key: "cod" },
-    create: { key: "cod", value },
-    update: { value },
-  });
+  await saveSetting("cod", value);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.cod",
@@ -206,11 +198,7 @@ export async function updateLowStockSettings(payload: unknown): Promise<ActionRe
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
   const value = { lowStockThreshold: Number(parsed.data.lowStockThreshold) };
-  await db.siteSetting.upsert({
-    where: { key: "lowStockThreshold" },
-    create: { key: "lowStockThreshold", value },
-    update: { value },
-  });
+  await saveSetting("lowStockThreshold", value);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.low_stock",

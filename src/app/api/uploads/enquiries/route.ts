@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { enquiryAttachmentUrl, uploadFile } from "@/lib/appwrite/storage";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 
 /**
  * Public upload for custom-order / wholesale attachments (spec Section I
- * and L): MIME allowlist (jpeg/png/webp), 5 MB cap, randomised file names,
- * dedicated 'enquiries' bucket. Rate limited 5/min/IP.
+ * and L): MIME allowlist (jpeg/png/webp), 5 MB cap, randomised file ids,
+ * dedicated PRIVATE 'enquiries' bucket (files stream only through the
+ * admin-authenticated /api/files/enquiries/[fileId] route). Rate limited
+ * 5/min/IP.
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -36,24 +38,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const supabase = getSupabaseAdmin();
     const random = crypto.randomUUID().replace(/-/g, "");
-    const path = `enquiries/${new Date().getFullYear()}/${random}.${EXT_BY_MIME[file.type]}`;
-
     const buffer = Buffer.from(await file.arrayBuffer());
-    const { error } = await supabase.storage.from("enquiries").upload(path, buffer, {
-      contentType: file.type,
-      upsert: false,
-    });
-    if (error) {
-      console.error("[enquiry-upload] storage error:", error.message);
-      return NextResponse.json({ error: "Storage upload failed." }, { status: 502 });
-    }
-
-    const { data } = supabase.storage.from("enquiries").getPublicUrl(path);
-    return NextResponse.json({ url: data.publicUrl });
+    const fileId = await uploadFile(buffer, `${random}.${EXT_BY_MIME[file.type]}`, false); // private
+    // Stored value points at the admin-authenticated streaming route — the
+    // underlying file never has a public URL.
+    return NextResponse.json({ url: enquiryAttachmentUrl(fileId) });
   } catch (e) {
-    const message = e instanceof Error && e.message.includes("environment variable") ? "Storage is not configured on this deployment." : "Upload failed.";
+    const message = e instanceof Error && e.message.includes("not configured") ? "Storage is not configured on this deployment." : "Upload failed.";
     console.error("[enquiry-upload] failed:", e instanceof Error ? e.message : "unknown");
     return NextResponse.json({ error: message }, { status: 503 });
   }

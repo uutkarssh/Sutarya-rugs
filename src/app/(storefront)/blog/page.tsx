@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { Query } from "node-appwrite";
 
-import { db, withDb } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapBlogPost } from "@/lib/appwrite/models";
+import { withData } from "@/lib/appwrite/client";
 
 export const revalidate = 300;
 
@@ -13,12 +16,10 @@ export const metadata: Metadata = {
 };
 
 export default async function BlogIndexPage() {
-  const posts = await withDb("blog.index", [], () =>
-    db.blogPost.findMany({
-      where: { published: true },
-      orderBy: { publishedAt: "desc" },
-      select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
-    }),
+  const posts = await withData("blog.index", [] as ReturnType<typeof mapBlogPost>[], async () =>
+    (
+      await listRows(T.blogPosts, [Query.equal("published", true), Query.orderDesc("publishedAt")])
+    ).map(mapBlogPost),
   );
 
   return (
@@ -45,7 +46,7 @@ export default async function BlogIndexPage() {
                 )}
                 <div>
                   <p className="text-xs text-muted-foreground">
-                    {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : ""}
+                    {post.publishedAt ? post.publishedAt.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : ""}
                   </p>
                   <h2 className="mt-1 font-display text-lg font-semibold leading-snug group-hover:underline underline-offset-4">{post.title}</h2>
                   {post.excerpt && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{post.excerpt}</p>}

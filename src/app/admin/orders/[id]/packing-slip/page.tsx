@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getOrderById } from "@/lib/orders-data";
 import { getStoreSettings } from "@/lib/settings";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
@@ -17,13 +17,11 @@ export default async function PackingSlipPage({ params }: { params: Params }) {
   await requireAdmin();
 
   const { id } = await params;
-  const [order, settings] = await Promise.all([
-    db.order.findUnique({ where: { id }, include: { items: true } }),
-    getStoreSettings(),
-  ]);
-  if (!order) notFound();
+  const [withRelations, settings] = await Promise.all([getOrderById(id), getStoreSettings()]);
+  if (!withRelations) notFound();
+  const { order, items } = withRelations;
 
-  const address = order.shippingAddress as { name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string; country: string };
+  const address = order.shippingAddress;
 
   return (
     <div className="mx-auto max-w-2xl bg-card p-8 text-sm print:p-0">
@@ -59,7 +57,7 @@ export default async function PackingSlipPage({ params }: { params: Params }) {
           </tr>
         </thead>
         <tbody>
-          {order.items.map((item) => (
+          {items.map((item) => (
             <tr key={item.id} className="border-b border-border/60">
               <td className="py-3">{item.productName}</td>
               <td className="py-3 text-muted-foreground">{item.variantLabel}</td>

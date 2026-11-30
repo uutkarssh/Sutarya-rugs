@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { Query } from "node-appwrite";
 
-import { db, isDbConfigured } from "@/lib/db";
+import { findRow, listRows, T } from "@/lib/appwrite/tables";
+import { isDbConfigured } from "@/lib/appwrite/client";
+import { mapCoupon, mapVariant } from "@/lib/appwrite/models";
 import { cartEstimateSchema } from "@/lib/validation/checkout";
 import { shippingFeePaise, cartWeightKg } from "@/lib/pricing/shipping";
 import { computeTotals } from "@/lib/pricing/totals";
@@ -14,7 +17,7 @@ import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
  * it only displays what this returns (spec Section I cart + Section K.1).
  */
 export async function POST(request: NextRequest) {
-  // Setup mode: clear 503 instead of a Prisma crash when no database is
+  // Setup mode: clear 503 instead of a backend crash when no database is
   // connected (fresh deploy before env vars are set).
   if (!isDbConfigured()) {
     return NextResponse.json(
@@ -42,14 +45,13 @@ export async function POST(request: NextRequest) {
 
   // Fresh prices from the DB — the browser-sent cart is never trusted.
   const skus = [...new Set(lines.map((l) => l.sku))];
-  const variants = await db.productVariant.findMany({
-    where: {
-      sku: { in: skus },
-      isActive: true,
-      product: { isActive: true, archivedAt: null },
-    },
-    include: { product: { select: { weightGrams: true } } },
-  });
+  const [variantRows, productRows] = await Promise.all([
+    listRows(T.productVariants, [Query.equal("sku", skus), Query.equal("isActive", true)]),
+    listRows(T.products, [Query.equal("isActive", true), Query.isNull("archivedAt")]),
+  ]);
+  const activeProductIds = new Set(productRows.map((p) => p.$id));
+  const weightByProduct = new Map(productRows.map((p) => [p.$id, (p.weightGrams as number) ?? 0]));
+  const variants = variantRows.map(mapVariant).filter((v) => activeProductIds.has(v.productId));
   const bySku = new Map(variants.map((v) => [v.sku, v]));
 
   const priceLines: { unitPricePaise: number; quantity: number }[] = [];
@@ -67,7 +69,7 @@ export async function POST(request: NextRequest) {
       stockIssue = `Only ${variant.stock} left of one item in your bag.`;
     }
     priceLines.push({ unitPricePaise: variant.pricePaise, quantity: line.quantity });
-    weightLines.push({ weightGrams: variant.product.weightGrams, quantity: line.quantity });
+    weightLines.push({ weightGrams: weightByProduct.get(variant.productId) ?? 0, quantity: line.quantity });
   }
 
   if (priceLines.length === 0) {
@@ -80,11 +82,11 @@ export async function POST(request: NextRequest) {
   let discountPaise = 0;
   let couponError: string | null = null;
   if (couponCode) {
-    const coupon = await db.coupon.findUnique({ where: { code: couponCode.toUpperCase() } });
-    if (!coupon) {
+    const couponRow = await findRow(T.coupons, [Query.equal("code", couponCode.toUpperCase())]);
+    if (!couponRow) {
       couponError = "That coupon code doesn’t exist.";
     } else {
-      const validation = validateCoupon(coupon, subtotalPaise);
+      const validation = validateCoupon(mapCoupon(couponRow), subtotalPaise);
       if (validation.ok) {
         discountPaise = validation.discountPaise;
       } else {

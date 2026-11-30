@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { db } from "@/lib/db";
+import { Query } from "node-appwrite";
+
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapCollection } from "@/lib/appwrite/models";
 import { ProductForm } from "@/components/admin/product-form";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -14,10 +17,9 @@ export default async function NewProductPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const collections = await db.collection.findMany({
-    orderBy: { sortOrder: "asc" },
-    select: { id: true, name: true },
-  });
+  const collections = (await listRows(T.collections, [Query.orderAsc("sortOrder")]))
+    .map(mapCollection)
+    .map((c) => ({ id: c.id, name: c.name }));
 
   return (
     <div className="space-y-6">

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getRow, T } from "@/lib/appwrite/tables";
+import { mapBlogPost } from "@/lib/appwrite/models";
 import { ContentEditor } from "@/components/admin/content-editor";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -18,8 +19,9 @@ export default async function EditBlogPostPage({ params }: { params: Params }) {
   await requireAdmin();
 
   const { id } = await params;
-  const post = await db.blogPost.findUnique({ where: { id } });
-  if (!post) notFound();
+  const row = await getRow(T.blogPosts, id);
+  if (!row) notFound();
+  const post = mapBlogPost(row);
 
   return (
     <div className="space-y-6">

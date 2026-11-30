@@ -1,8 +1,9 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import { ID } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { createRow, T } from "@/lib/appwrite/tables";
+import { jsonText } from "@/lib/appwrite/models";
 
 /**
  * Audit log writer (spec Section J): every admin mutation of products,
@@ -14,15 +15,13 @@ export async function writeAudit(entry: {
   action: string;
   entityType: string;
   entityId: string;
-  diff?: Prisma.InputJsonValue;
+  diff?: Record<string, unknown> | null;
 }) {
-  await db.auditLog.create({
-    data: {
-      actorProfileId: entry.actorProfileId,
-      action: entry.action,
-      entityType: entry.entityType,
-      entityId: entry.entityId,
-      diff: entry.diff,
-    },
+  await createRow(T.auditLogs, ID.unique(), {
+    actorProfileId: entry.actorProfileId,
+    action: entry.action,
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+    diff: entry.diff ? jsonText(entry.diff) : null,
   });
 }

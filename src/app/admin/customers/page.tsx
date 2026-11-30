@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapOrder, mapProfile } from "@/lib/appwrite/models";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -20,18 +22,29 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
   await requireAdmin();
 
   const sp = await searchParams;
-  const q = ((Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? "").trim();
+  const q = ((Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? "").trim().toLowerCase();
 
-  const customers = await db.profile.findMany({
-    where: q
-      ? { OR: [{ email: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] }
-      : {},
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: {
-      orders: { select: { totalPaise: true, status: true, createdAt: true, orderNumber: true } },
-    },
-  });
+  // Profiles + their orders; search and ranking run in memory (the store
+  // scale is hundreds of customers — same approach as catalogue faceting).
+  const [profileRows, orderRows] = await Promise.all([
+    listRows(T.profiles, [Query.orderDesc("$createdAt")]),
+    listRows(T.orders, [Query.orderDesc("$createdAt")]),
+  ]);
+  const profiles = profileRows.map(mapProfile);
+  const orders = orderRows.map(mapOrder);
+
+  const customers = profiles
+    .filter((p) =>
+      q === "" ||
+      p.email.toLowerCase().includes(q) ||
+      (p.name ?? "").toLowerCase().includes(q) ||
+      (p.phone ?? "").includes(q),
+    )
+    .slice(0, 100)
+    .map((p) => {
+      const myOrders = orders.filter((o) => o.profileId === p.id);
+      return { ...p, orders: myOrders };
+    });
 
   return (
     <div className="space-y-6">
@@ -76,7 +89,7 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
                   <TableCell className="text-xs text-muted-foreground">
                     {latest ? (
                       <Link href={`/admin/orders?q=${encodeURIComponent(latest.orderNumber)}`} className="underline-offset-4 hover:underline">
-                        {latest.orderNumber} · {new Date(latest.createdAt).toLocaleDateString("en-IN")}
+                        {latest.orderNumber} · {latest.createdAt.toLocaleDateString("en-IN")}
                       </Link>
                     ) : (
                       "—"

@@ -1,6 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { Operator, Query } from "node-appwrite";
 
-import { db, isDbConfigured } from "@/lib/db";
+import {
+  findRow,
+  getRow,
+  isConflict,
+  isUniqueViolation,
+  listRows,
+  runTransaction,
+  updateRow,
+  T,
+} from "@/lib/appwrite/tables";
+import { isDbConfigured } from "@/lib/appwrite/client";
+import { mapCoupon, mapVariant, jsonText } from "@/lib/appwrite/models";
 import { getSessionUser } from "@/lib/auth/session";
 import { normalizeIndianMobile, isValidIndianPincode } from "@/lib/validation/auth";
 import { checkoutSchema } from "@/lib/validation/checkout";
@@ -9,6 +21,7 @@ import { shippingFeePaise, cartWeightKg } from "@/lib/pricing/shipping";
 import { validateCoupon } from "@/lib/pricing/coupons";
 import { getStoreSettings } from "@/lib/settings";
 import { formatOrderNumber, nextSequence } from "@/lib/orders";
+import { stockChangeOutcome } from "@/lib/orders-status";
 import { createRazorpayOrder } from "@/lib/razorpay";
 import { notifyAdminOfOrder, notifyOrder } from "@/lib/email";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
@@ -16,23 +29,33 @@ import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 /**
  * POST /api/checkout — the ONLY way an order is created.
  *
- * Security model (spec Section K):
+ * Security model (spec Section K), Appwrite port:
  *   1. Prices, shipping, discounts are recomputed server-side from the DB.
  *      The client sends only SKUs + quantities.
- *   2. Order creation + stock decrement happen in ONE database transaction,
- *      with a conditional update (stock decremented only when sufficient —
- *      no overselling).
- *   3. Coupons validated server-side; usage incremented atomically.
+ *   2. Stock is decremented in a dedicated Appwrite transaction using the
+ *      atomic Operator.decrement(qty, min=0): Appwrite applies the decrement
+ *      only when the result stays >= 0, and the transaction's optimistic
+ *      concurrency guarantees a row changed after staging makes the commit
+ *      fail with 409 — so two buyers of the last unit can never both
+ *      succeed (no overselling; verified by tests/unit/checkout-appwrite.test.ts).
+ *   3. Coupons validated server-side; usage incremented atomically in the
+ *      order transaction (a concurrent redemption 409s the commit).
  *   4. COD eligibility checked against admin settings.
  *   5. Order numbers are MAX+1 (not COUNT+1) with retry on races.
  *   6. Razorpay orders are created server-side; nothing is marked paid
  *      until the signature is verified (verify route / webhook).
+ *
+ * Phase A: validate + load variants + compute totals (pre-checks).
+ * Phase B: TX1 — atomic stock decrement + deterministic verification
+ *          (on any failure the decrements that applied are compensated).
+ * Phase C: TX2 — order + items + event + payment + coupon usage, retried
+ *          on order-number races (compensates stock on terminal failure).
  */
 
 const MAX_ORDER_NUMBER_RETRIES = 5;
 
 export async function POST(request: NextRequest) {
-  // Setup mode: clear 503 instead of a Prisma crash when no database is
+  // Setup mode: clear 503 instead of an Appwrite crash when no backend is
   // connected (fresh deploy before env vars are set).
   if (!isDbConfigured()) {
     return NextResponse.json(
@@ -67,21 +90,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Enter a valid 6-digit pincode." }, { status: 400 });
   }
 
-  // ---- Load variants fresh from the DB (never trust client prices) ----
+  // ---- Phase A: load variants fresh from the DB (never trust client prices) ----
   const skus = [...new Set(input.lines.map((l) => l.sku))];
-  const variants = await db.productVariant.findMany({
-    where: {
-      sku: { in: skus },
-      isActive: true,
-      product: { isActive: true, archivedAt: null },
-    },
-    include: {
-      product: {
-        select: { name: true, weightGrams: true, images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } } },
-      },
-    },
-  });
-  const bySku = new Map(variants.map((v) => [v.sku, v]));
+  const variantRows = await listRows(T.productVariants, [Query.equal("sku", skus), Query.equal("isActive", true)]);
+  const variantIds = variantRows.map((v) => v.$id);
+  const productRows = variantIds.length
+    ? await listRows(T.products, [Query.equal("isActive", true), Query.isNull("archivedAt")])
+    : [];
+  const activeProductIds = new Set(productRows.map((p) => p.$id));
+  const imageRows = variantIds.length ? await listRows(T.productImages, [Query.orderAsc("sortOrder")]) : [];
+
+  const bySku = new Map<string, { id: string; row: ReturnType<typeof mapVariant>; productName: string; weightGrams: number; imageUrl: string | null }>();
+  const productNameById = new Map(productRows.map((p) => [p.$id, p.name as string]));
+  const productWeightById = new Map(productRows.map((p) => [p.$id, (p.weightGrams as number) ?? 0]));
+  const primaryImageByProduct = new Map<string, string>();
+  for (const img of imageRows) {
+    const pid = img.productId as string;
+    if (!primaryImageByProduct.has(pid)) primaryImageByProduct.set(pid, img.url as string);
+  }
+
+  for (const raw of variantRows) {
+    const variant = mapVariant(raw);
+    if (!activeProductIds.has(variant.productId)) continue;
+    bySku.set(variant.sku, {
+      id: variant.id,
+      row: variant,
+      productName: productNameById.get(variant.productId) ?? variant.sku,
+      weightGrams: productWeightById.get(variant.productId) ?? 0,
+      imageUrl: primaryImageByProduct.get(variant.productId) ?? null,
+    });
+  }
 
   const orderLines: {
     variantId: string;
@@ -99,9 +137,9 @@ export async function POST(request: NextRequest) {
     if (!variant) {
       return NextResponse.json({ error: `An item in your bag (${line.sku}) is no longer available.` }, { status: 409 });
     }
-    if (variant.stock < line.quantity) {
+    if (variant.row.stock < line.quantity) {
       return NextResponse.json(
-        { error: `Only ${variant.stock} left of ${variant.product.name} (${variant.label}).` },
+        { error: `Only ${variant.row.stock} left of ${variant.productName} (${variant.row.label}).` },
         { status: 409 },
       );
     }
@@ -110,13 +148,13 @@ export async function POST(request: NextRequest) {
     }
     orderLines.push({
       variantId: variant.id,
-      sku: variant.sku,
-      productName: variant.product.name,
-      variantLabel: variant.label,
-      imageUrl: variant.product.images[0]?.url ?? null,
-      unitPricePaise: variant.pricePaise,
+      sku: variant.row.sku,
+      productName: variant.productName,
+      variantLabel: variant.row.label,
+      imageUrl: variant.imageUrl,
+      unitPricePaise: variant.row.pricePaise,
       quantity: line.quantity,
-      weightGrams: variant.product.weightGrams,
+      weightGrams: variant.weightGrams,
     });
   }
 
@@ -128,10 +166,11 @@ export async function POST(request: NextRequest) {
   let discountPaise = 0;
   let appliedCoupon: string | null = null;
   if (input.couponCode) {
-    const coupon = await db.coupon.findUnique({ where: { code: input.couponCode.toUpperCase() } });
-    if (!coupon) {
+    const couponRow = await findRow(T.coupons, [Query.equal("code", input.couponCode.toUpperCase())]);
+    if (!couponRow) {
       return NextResponse.json({ error: "That coupon code doesn’t exist." }, { status: 400 });
     }
+    const coupon = mapCoupon(couponRow);
     const validation = validateCoupon(coupon, subtotalPaise);
     if (!validation.ok) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
@@ -175,7 +214,6 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // ---- Create the order in ONE transaction with atomic stock decrement ----
   const sessionUser = await getSessionUser();
 
   const shippingAddress = {
@@ -189,6 +227,72 @@ export async function POST(request: NextRequest) {
     country: input.address.country ?? "India",
   };
 
+  // ---- Phase B: TX1 — atomic stock decrement with deterministic verification ----
+  // Sequence: stage decrements → read base values (still pre-commit) →
+  // commit (409s if any row changed since staging) → read after values →
+  // verify after === base - qty. A successful commit means the base reads
+  // are exactly the values the decrements applied to, so the verification
+  // is deterministic.
+  const baseStocks = new Map<string, number>(); // variantId -> stock value staged against
+  try {
+    await runTransaction(async (tx) => {
+      for (const line of orderLines) {
+        await tx.update(T.productVariants, line.variantId, { stock: Operator.decrement(line.quantity, 0) });
+      }
+      // Read the staged base values BEFORE committing. If another writer
+      // commits past this point, our commit below 409s and these values are
+      // discarded — they are only trusted on a successful commit.
+      for (const line of orderLines) {
+        const row = await getRow(T.productVariants, line.variantId);
+        baseStocks.set(line.variantId, (row?.stock as number) ?? 0);
+      }
+    });
+  } catch (e) {
+    if (isConflict(e)) {
+      return NextResponse.json(
+        { error: "Someone just bought one of these pieces — your bag was refreshed. Please review and try again." },
+        { status: 409 },
+      );
+    }
+    console.error("[checkout] stock decrement failed:", e instanceof Error ? e.message : "unknown");
+    return NextResponse.json(
+      { error: "We couldn’t place your order. Please try again — you have not been charged." },
+      { status: 500 },
+    );
+  }
+
+  // Verify every decrement actually applied (floor-guarded decrement is
+  // silently skipped when stock would go below 0 — see PHASE-9 report).
+  const afterRows = await Promise.all(orderLines.map((l) => getRow(T.productVariants, l.variantId)));
+  const applied: string[] = [];
+  let skipped: string | null = null;
+  for (const [i, line] of orderLines.entries()) {
+    const before = baseStocks.get(line.variantId) ?? 0;
+    const after = (afterRows[i]?.stock as number) ?? 0;
+    const outcome = stockChangeOutcome(before, after, line.quantity);
+    if (outcome === "APPLIED") {
+      applied.push(line.variantId); // our decrement applied
+    } else {
+      skipped = skipped ?? `${line.productName} (${line.variantLabel})`; // SKIPPED (raced) or ANOMALY
+    }
+  }
+  if (skipped !== null) {
+    // Compensate only the decrements that applied (deterministic — the map
+    // above tells us exactly which lines changed the stock).
+    await Promise.all(
+      applied.map((variantId) =>
+        updateRow(T.productVariants, variantId, {
+          stock: Operator.increment(orderLines.find((l) => l.variantId === variantId)!.quantity),
+        }).catch(() => {}),
+      ),
+    );
+    return NextResponse.json(
+      { error: `Sorry — ${skipped} just went out of stock. Your bag was not charged.` },
+      { status: 409 },
+    );
+  }
+
+  // ---- Phase C: TX2 — order + items + event + payment + coupon usage ----
   type CreatedOrder = { id: string; orderNumber: string; totalPaise: number; status: string };
 
   let created: CreatedOrder | null = null;
@@ -196,120 +300,100 @@ export async function POST(request: NextRequest) {
 
   for (let attempt = 0; attempt < MAX_ORDER_NUMBER_RETRIES && !created; attempt++) {
     try {
-      created = await db.$transaction(
-        async (tx) => {
-          // Order number: MAX+1 among this year's numbers (never COUNT+1 —
-          // deletions must not cause collisions).
-          const yearPrefix = `SR-${new Date(Date.now() + 5.5 * 3600 * 1000).getUTCFullYear()}-`;
-          const lastOrder = await tx.order.findFirst({
-            where: { orderNumber: { startsWith: yearPrefix } },
-            orderBy: { orderNumber: "desc" },
-            select: { orderNumber: true },
-          });
-          const sequence = nextSequence(lastOrder ? [lastOrder.orderNumber] : []);
-          const orderNumber = formatOrderNumber(sequence + attempt); // attempt bump avoids races
+      created = await runTransaction(async (tx) => {
+        // Order number: MAX+1 among this year's numbers (never COUNT+1 —
+        // deletions must not cause collisions).
+        const yearPrefix = `SR-${new Date(Date.now() + 5.5 * 3600 * 1000).getUTCFullYear()}-`;
+        const lastOrderRow = await findRow(T.orders, [
+          Query.startsWith("orderNumber", yearPrefix),
+          Query.orderDesc("orderNumber"),
+          Query.limit(1),
+        ]);
+        const sequence = nextSequence(lastOrderRow ? [lastOrderRow.orderNumber as string] : []);
+        const orderNumber = formatOrderNumber(sequence + attempt); // attempt bump avoids races
 
-          // ATOMIC STOCK DECREMENT: only succeeds when every line has
-          // sufficient stock. A concurrent buyer of the last unit makes
-          // this fail and the whole transaction rolls back (no overselling).
-          for (const line of orderLines) {
-            const updated = await tx.productVariant.updateMany({
-              where: { id: line.variantId, stock: { gte: line.quantity } },
-              data: { stock: { decrement: line.quantity } },
-            });
-            if (updated.count !== 1) {
-              throw new Error(`STOCK_CONFLICT:${line.productName} (${line.variantLabel})`);
-            }
-          }
+        // Coupon re-validated inside the transaction; the increment is part
+        // of the staged set so a concurrent redemption 409s the commit.
+        if (appliedCoupon) {
+          const couponRow = await findRow(T.coupons, [Query.equal("code", appliedCoupon)]);
+          if (!couponRow) throw new Error("COUPON_CONFLICT");
+          const stillValid = validateCoupon(mapCoupon(couponRow), subtotalPaise);
+          if (!stillValid.ok) throw new Error("COUPON_CONFLICT");
+          await tx.update(T.coupons, couponRow.$id, { usedCount: Operator.increment(1) });
+        }
 
-          // Atomic coupon usage increment, re-validated inside the transaction.
-          if (appliedCoupon) {
-            const coupon = await tx.coupon.findUnique({ where: { code: appliedCoupon } });
-            if (!coupon) throw new Error("COUPON_CONFLICT");
-            const stillValid = validateCoupon(coupon, subtotalPaise);
-            if (!stillValid.ok) throw new Error("COUPON_CONFLICT");
-            await tx.coupon.update({
-              where: { code: appliedCoupon },
-              data: { usedCount: { increment: 1 } },
-            });
-          }
-
-          const order = await tx.order.create({
-            data: {
-              orderNumber,
-              profileId: sessionUser?.id ?? null,
-              email: input.email,
-              phone,
-              shippingAddress,
-              subtotalPaise: totals.subtotalPaise,
-              shippingPaise: totals.shippingPaise,
-              discountPaise: totals.discountPaise,
-              totalPaise: totals.totalPaise,
-              paymentMethod: input.paymentMethod,
-              paymentStatus: "PENDING",
-              status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
-              couponCode: appliedCoupon,
-              notes: input.notes || null,
-              items: {
-                create: orderLines.map((l) => ({
-                  variantId: l.variantId,
-                  productName: l.productName,
-                  variantLabel: l.variantLabel,
-                  imageUrl: l.imageUrl,
-                  unitPricePaise: l.unitPricePaise,
-                  quantity: l.quantity,
-                })),
-              },
-              events: {
-                create: {
-                  status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
-                  note: input.paymentMethod === "COD" ? "Order placed (Cash on Delivery)" : "Order created, awaiting payment",
-                },
-              },
-              payments: razorpayOrder
-                ? {
-                    create: {
-                      razorpayOrderId: razorpayOrder.id,
-                      amountPaise: razorpayOrder.amount,
-                      status: "CREATED",
-                    },
-                  }
-                : undefined,
-            },
-            select: { id: true, orderNumber: true, totalPaise: true, status: true },
-          });
-
-          return order;
-        },
-        { timeout: 15000 },
-      );
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "unknown";
-      if (message.startsWith("STOCK_CONFLICT:")) {
-        return NextResponse.json(
-          { error: `Sorry — ${message.slice("STOCK_CONFLICT:".length)} just went out of stock. Your bag was not charged.` },
-          { status: 409 },
+        const orderId = crypto.randomUUID().replace(/-/g, "");
+        await tx.create(T.orders, orderId, {
+          orderNumber,
+          profileId: sessionUser?.id ?? null,
+          email: input.email.toLowerCase(),
+          phone,
+          shippingAddress: jsonText(shippingAddress),
+          subtotalPaise: totals.subtotalPaise,
+          shippingPaise: totals.shippingPaise,
+          discountPaise: totals.discountPaise,
+          totalPaise: totals.totalPaise,
+          paymentMethod: input.paymentMethod,
+          paymentStatus: "PENDING",
+          status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
+          couponCode: appliedCoupon,
+          trackingNumber: null,
+          courierName: null,
+          notes: input.notes || null,
+        });
+        await tx.createMany(
+          T.orderItems,
+          orderLines.map((l) => ({
+            orderId,
+            variantId: l.variantId,
+            productName: l.productName,
+            variantLabel: l.variantLabel,
+            imageUrl: l.imageUrl,
+            unitPricePaise: l.unitPricePaise,
+            quantity: l.quantity,
+          })),
         );
-      }
-      if (message === "COUPON_CONFLICT") {
+        await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
+          orderId,
+          status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
+          note: input.paymentMethod === "COD" ? "Order placed (Cash on Delivery)" : "Order created, awaiting payment",
+          createdByAdminId: null,
+        });
+        if (razorpayOrder) {
+          await tx.create(T.payments, crypto.randomUUID().replace(/-/g, ""), {
+            orderId,
+            razorpayOrderId: razorpayOrder.id,
+            razorpayPaymentId: null,
+            signature: null,
+            amountPaise: razorpayOrder.amount,
+            status: "CREATED",
+            rawPayload: null,
+          });
+        }
+
+        return { id: orderId, orderNumber, totalPaise: totals.totalPaise, status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT" };
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message === "COUPON_CONFLICT") {
+        await compensateStock(orderLines);
         return NextResponse.json({ error: "This coupon was just fully redeemed. Please remove it and try again." }, { status: 409 });
       }
-      // Unique order-number race (P2002) → retry with the next sequence.
-      if (message.includes("P2002") || message.includes("orderNumber")) {
-        lastError = message;
-        continue;
+      if (isUniqueViolation(e) || isConflict(e)) {
+        lastError = e instanceof Error ? e.message : "conflict";
+        continue; // order-number race → retry with the next sequence
       }
-      console.error("[checkout] transaction failed:", message);
-      return NextResponse.json(
-        { error: "We couldn’t place your order. Please try again — you have not been charged." },
-        { status: 500 },
-      );
+      console.error("[checkout] order transaction failed:", e instanceof Error ? e.message : "unknown");
+      lastError = e instanceof Error ? e.message : "unknown";
+      continue;
     }
   }
 
   if (!created) {
+    // Terminal failure: give the stock back (every decrement was verified
+    // applied in Phase B, so compensation is deterministic).
+    await compensateStock(orderLines);
     console.error("[checkout] order number generation exhausted:", lastError);
-    return NextResponse.json({ error: "We couldn’t place your order. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "We couldn’t place your order. Please try again — you have not been charged." }, { status: 500 });
   }
 
   // Notifications (single swap point, never blocks the response path).
@@ -344,4 +428,14 @@ export async function POST(request: NextRequest) {
     path: "/",
   });
   return response;
+}
+
+async function compensateStock(orderLines: { variantId: string; quantity: number }[]): Promise<void> {
+  await Promise.all(
+    orderLines.map((l) =>
+      updateRow(T.productVariants, l.variantId, { stock: Operator.increment(l.quantity) }).catch((e) => {
+        console.error("[checkout] stock compensation failed:", e instanceof Error ? e.message : "unknown");
+      }),
+    ),
+  );
 }

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapBlogPost } from "@/lib/appwrite/models";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,7 +17,7 @@ export default async function AdminBlogPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const posts = await db.blogPost.findMany({ orderBy: { updatedAt: "desc" } });
+  const posts = (await listRows(T.blogPosts, [Query.orderDesc("$updatedAt")])).map(mapBlogPost);
 
   return (
     <div className="space-y-6">
@@ -51,8 +53,8 @@ export default async function AdminBlogPage() {
                   <span className="block text-xs text-muted-foreground">/{post.slug}</span>
                 </TableCell>
                 <TableCell>{post.published ? <Badge variant="success">Published</Badge> : <Badge variant="secondary">Draft</Badge>}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("en-IN") : "—"}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{new Date(post.updatedAt).toLocaleDateString("en-IN")}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{post.publishedAt ? post.publishedAt.toLocaleDateString("en-IN") : "—"}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{post.updatedAt.toLocaleDateString("en-IN")}</TableCell>
                 <TableCell className="text-right">
                   <Button asChild variant="outline" size="sm">
                     <Link href={`/blog/${post.slug}`} target="_blank" rel="noopener noreferrer">View</Link>

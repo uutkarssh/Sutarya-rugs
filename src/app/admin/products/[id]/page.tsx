@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { Query } from "node-appwrite";
+
+import { getRow, listRows, T } from "@/lib/appwrite/tables";
+import { mapCollection, mapImage, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { ProductForm } from "@/components/admin/product-form";
 import { Button } from "@/components/ui/button";
 import { paiseToInputValue } from "@/lib/money";
@@ -19,19 +22,18 @@ export default async function EditProductPage({ params }: { params: Params }) {
   await requireAdmin();
 
   const { id } = await params;
-  const product = await db.product.findUnique({
-    where: { id },
-    include: {
-      variants: { orderBy: { createdAt: "asc" } },
-      images: { orderBy: { sortOrder: "asc" } },
-    },
-  });
-  if (!product) notFound();
+  const productRow = await getRow(T.products, id);
+  if (!productRow) notFound();
+  const product = mapProduct(productRow);
 
-  const collections = await db.collection.findMany({
-    orderBy: { sortOrder: "asc" },
-    select: { id: true, name: true },
-  });
+  const [variantRows, imageRows, collectionRows] = await Promise.all([
+    listRows(T.productVariants, [Query.equal("productId", id), Query.orderAsc("$createdAt")]),
+    listRows(T.productImages, [Query.equal("productId", id), Query.orderAsc("sortOrder")]),
+    listRows(T.collections, [Query.orderAsc("sortOrder")]),
+  ]);
+  const variants = variantRows.map(mapVariant);
+  const images = imageRows.map(mapImage);
+  const collections = collectionRows.map(mapCollection).map((c) => ({ id: c.id, name: c.name }));
 
   return (
     <div className="space-y-6">
@@ -76,7 +78,7 @@ export default async function EditProductPage({ params }: { params: Params }) {
           isNew: product.isNew,
           seoTitle: product.seoTitle ?? "",
           seoDescription: product.seoDescription ?? "",
-          variants: product.variants.map((v) => ({
+          variants: variants.map((v) => ({
             sku: v.sku,
             label: v.label,
             widthCm: String(v.widthCm),
@@ -85,7 +87,7 @@ export default async function EditProductPage({ params }: { params: Params }) {
             compareAt: v.compareAtPaise !== null ? paiseToInputValue(v.compareAtPaise) : "",
             stock: String(v.stock),
           })),
-          images: product.images.map((img) => ({ url: img.url, alt: img.alt, isPrimary: img.isPrimary })),
+          images: images.map((img) => ({ url: img.url, alt: img.alt, isPrimary: img.isPrimary })),
         }}
       />
     </div>

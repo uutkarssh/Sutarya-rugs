@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { createRow, deleteRow, findRow, getRow, listRows, T, updateRow } from "@/lib/appwrite/tables";
+import { mapCollection } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import { slugify, uniqueSlug } from "@/lib/slug";
 import { collectionInput } from "@/lib/validation/product";
@@ -30,37 +32,37 @@ export async function createCollection(payload: unknown): Promise<ActionResult> 
   }
   const data = parsed.data;
 
-  const existingSlugs = new Set((await db.collection.findMany({ select: { slug: true } })).map((c) => c.slug));
+  const existingSlugs = new Set((await listRows(T.collections)).map((c) => c.slug as string));
   const slug = uniqueSlug(data.slug || data.name, existingSlugs);
 
-  const collection = await db.collection.create({
-    data: {
-      name: data.name,
-      slug,
-      group: data.group,
-      description: data.description || null,
-      imageUrl: data.imageUrl || null,
-      sortOrder: data.sortOrder,
-      isActive: data.isActive,
-    },
+  const collectionId = ID.unique();
+  await createRow(T.collections, collectionId, {
+    name: data.name,
+    slug,
+    group: data.group,
+    description: data.description || null,
+    imageUrl: data.imageUrl || null,
+    sortOrder: data.sortOrder,
+    isActive: data.isActive,
   });
 
   await writeAudit({
     actorProfileId: admin.id,
     action: "collection.create",
     entityType: "Collection",
-    entityId: collection.id,
-    diff: { name: collection.name, slug },
+    entityId: collectionId,
+    diff: { name: data.name, slug },
   });
   revalidateCollections(slug);
-  return { ok: true, id: collection.id };
+  return { ok: true, id: collectionId };
 }
 
 export async function updateCollection(id: string, payload: unknown): Promise<ActionResult> {
   const admin = await requireAdmin();
 
-  const existing = await db.collection.findUnique({ where: { id } });
-  if (!existing) return { ok: false, error: "Collection not found." };
+  const existingRow = await getRow(T.collections, id);
+  if (!existingRow) return { ok: false, error: "Collection not found." };
+  const existing = mapCollection(existingRow);
 
   const parsed = collectionInput.safeParse(payload);
   if (!parsed.success) {
@@ -75,21 +77,20 @@ export async function updateCollection(id: string, payload: unknown): Promise<Ac
 
   const desiredSlug = slugify(data.slug || data.name);
   if (desiredSlug !== existing.slug) {
-    const taken = await db.collection.findFirst({ where: { slug: desiredSlug, NOT: { id } }, select: { id: true } });
-    if (taken) return { ok: false, error: "That slug is already used by another collection." };
+    const taken = await findRow(T.collections, [Query.equal("slug", desiredSlug)]);
+    if (taken && taken.$id !== id) {
+      return { ok: false, error: "That slug is already used by another collection." };
+    }
   }
 
-  await db.collection.update({
-    where: { id },
-    data: {
-      name: data.name,
-      slug: desiredSlug,
-      group: data.group,
-      description: data.description || null,
-      imageUrl: data.imageUrl || null,
-      sortOrder: data.sortOrder,
-      isActive: data.isActive,
-    },
+  await updateRow(T.collections, id, {
+    name: data.name,
+    slug: desiredSlug,
+    group: data.group,
+    description: data.description || null,
+    imageUrl: data.imageUrl || null,
+    sortOrder: data.sortOrder,
+    isActive: data.isActive,
   });
 
   await writeAudit({
@@ -106,13 +107,16 @@ export async function updateCollection(id: string, payload: unknown): Promise<Ac
 
 export async function deleteCollection(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const collection = await db.collection.findUnique({ where: { id }, include: { _count: { select: { products: true } } } });
-  if (!collection) return { ok: false, error: "Collection not found." };
-  if (collection._count.products > 0) {
-    return { ok: false, error: `This collection still holds ${collection._count.products} product(s). Move or delete them first.` };
+  const collectionRow = await getRow(T.collections, id);
+  if (!collectionRow) return { ok: false, error: "Collection not found." };
+  const collection = mapCollection(collectionRow);
+
+  const products = await listRows(T.products, [Query.equal("collectionId", id)], { all: false, pageSize: 1 });
+  if (products.length > 0) {
+    return { ok: false, error: "This collection still holds product(s). Move or delete them first." };
   }
 
-  await db.collection.delete({ where: { id } });
+  await deleteRow(T.collections, id);
   await writeAudit({
     actorProfileId: admin.id,
     action: "collection.delete",

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapCollection, mapProduct } from "@/lib/appwrite/models";
 import { CollectionManager } from "@/components/admin/collection-manager";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
@@ -12,10 +14,12 @@ export default async function AdminCollectionsPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const collections = await db.collection.findMany({
-    orderBy: { sortOrder: "asc" },
-    include: { _count: { select: { products: true } } },
-  });
+  const [collectionRows, productRows] = await Promise.all([
+    listRows(T.collections, [Query.orderAsc("sortOrder")]),
+    listRows(T.products, []),
+  ]);
+  const collections = collectionRows.map(mapCollection);
+  const products = productRows.map(mapProduct);
 
   const rows = collections.map((c) => ({
     id: c.id,
@@ -26,7 +30,7 @@ export default async function AdminCollectionsPage() {
     imageUrl: c.imageUrl ?? "",
     sortOrder: c.sortOrder,
     isActive: c.isActive,
-    productCount: c._count.products,
+    productCount: products.filter((p) => p.collectionId === c.id).length,
   }));
 
   return <CollectionManager rows={rows} />;

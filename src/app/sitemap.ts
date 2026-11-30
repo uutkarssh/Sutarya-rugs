@@ -1,20 +1,23 @@
 import type { MetadataRoute } from "next";
+import { Query } from "node-appwrite";
 
-import { db, withDb } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapBlogPost, mapCollection, mapProduct, mapSitePage } from "@/lib/appwrite/models";
+import { withData } from "@/lib/appwrite/client";
 import { siteUrl } from "@/lib/site";
 
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [products, collections, pages, posts] = await Promise.all([
-    withDb("sitemap.products", [] as { slug: string; updatedAt: Date }[], () =>
-      db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true, updatedAt: true } })),
-    withDb("sitemap.collections", [] as { slug: string; updatedAt: Date }[], () =>
-      db.collection.findMany({ where: { isActive: true }, select: { slug: true, updatedAt: true } })),
-    withDb("sitemap.pages", [] as { slug: string; updatedAt: Date }[], () =>
-      db.sitePage.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } })),
-    withDb("sitemap.posts", [] as { slug: string; updatedAt: Date }[], () =>
-      db.blogPost.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } })),
+    withData("sitemap.products", [] as { slug: string; updatedAt: Date }[], async () =>
+      (await listRows(T.products, [Query.equal("isActive", true), Query.isNull("archivedAt")])).map(mapProduct)),
+    withData("sitemap.collections", [] as { slug: string; updatedAt: Date }[], async () =>
+      (await listRows(T.collections, [Query.equal("isActive", true)])).map(mapCollection)),
+    withData("sitemap.pages", [] as { slug: string; updatedAt: Date }[], async () =>
+      (await listRows(T.sitePages, [Query.equal("published", true)])).map(mapSitePage)),
+    withData("sitemap.posts", [] as { slug: string; updatedAt: Date }[], async () =>
+      (await listRows(T.blogPosts, [Query.equal("published", true)])).map(mapBlogPost)),
   ]);
 
   const staticRoutes: MetadataRoute.Sitemap = [

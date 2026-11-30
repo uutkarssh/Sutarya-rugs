@@ -14,8 +14,8 @@ import { ReviewForm } from "@/components/storefront/review-form";
 import { getWishlistState } from "@/actions/storefront/wishlist";
 import { getSessionUser } from "@/lib/auth/session";
 import { getProductBySlug, listCatalogProducts } from "@/lib/catalog-data";
+import { getApprovedReviews, getReviewEligibility } from "@/lib/reviews-data";
 import { getStoreSettings } from "@/lib/settings";
-import { db, withDb } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 
@@ -61,31 +61,8 @@ export default async function ProductPage({ params }: { params: Params }) {
 
   // Reviews: approved reviews always shown; submission open to verified
   // buyers (delivered order containing this product, no existing review).
-  const reviews = await withDb("product.reviews", [], () =>
-    db.review.findMany({
-      where: { productId: product.id, status: "APPROVED" },
-      orderBy: { createdAt: "desc" },
-      include: { profile: { select: { name: true } } },
-    }),
-  );
-  let canReview = false;
-  let alreadyReviewed = false;
-  if (sessionUser) {
-    alreadyReviewed = await db.review.findUnique({
-      where: { profileId_productId: { profileId: sessionUser.id, productId: product.id } },
-      select: { id: true },
-    }).then(Boolean);
-    if (!alreadyReviewed) {
-      canReview = await db.order.findFirst({
-        where: {
-          profileId: sessionUser.id,
-          status: "DELIVERED",
-          items: { some: { variant: { productId: product.id } } },
-        },
-        select: { id: true },
-      }).then(Boolean);
-    }
-  }
+  const reviews = await getApprovedReviews(product.id);
+  const { alreadyReviewed, canReview } = await getReviewEligibility(sessionUser, product.id);
 
   const related = (await listCatalogProducts(product.collection.slug))
     .filter((p) => p.slug !== product.slug)
@@ -287,7 +264,7 @@ export default async function ProductPage({ params }: { params: Params }) {
                       <span className="text-muted-foreground/40">{"★".repeat(5 - review.rating)}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {review.profile?.name ?? "Verified buyer"} · {new Date(review.createdAt).toLocaleDateString("en-IN")}
+                      {review.authorName ?? "Verified buyer"} · {review.createdAt.toLocaleDateString("en-IN")}
                     </span>
                   </div>
                   {review.title && <p className="mt-2 font-medium">{review.title}</p>}

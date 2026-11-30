@@ -2,7 +2,9 @@ import "server-only";
 
 import { cache } from "react";
 
-import { db, withDb } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapSiteSetting } from "@/lib/appwrite/models";
+import { withData } from "@/lib/appwrite/client";
 import { DEFAULT_SETTINGS } from "@/lib/constants";
 
 /** Typed view of the SiteSetting rows the storefront and admin share. */
@@ -57,10 +59,11 @@ function mergeSettings(rows: { key: string; value: unknown }[]): StoreSettings {
 /**
  * Single source of truth for store settings. The storefront reads exactly
  * what the admin writes (spec Section J). Cached per request.
+ * Settings rows are keyed by $id = settings key (store, announcement, …).
  */
 export const getStoreSettings = cache(async (): Promise<StoreSettings> => {
-  const rows = await withDb("settings.store", [] as { key: string; value: unknown }[], () =>
-    db.siteSetting.findMany(),
+  const rows = await withData("settings.store", [] as { key: string; value: unknown }[], async () =>
+    (await listRows(T.siteSettings)).map(mapSiteSetting),
   );
   if (rows.length === 0) return FALLBACK_SETTINGS;
   return mergeSettings(rows);

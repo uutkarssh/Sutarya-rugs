@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getOrderById } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
@@ -20,13 +20,11 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
   if (!user) return null;
 
   // OWNERSHIP: only the buyer's own orders are visible (spec Section L).
-  const order = await db.order.findFirst({
-    where: { id, profileId: user.id },
-    include: { items: true, events: { orderBy: { createdAt: "asc" } } },
-  });
-  if (!order) notFound();
+  const withRelations = await getOrderById(id);
+  if (!withRelations || withRelations.order.profileId !== user.id) notFound();
+  const { order, items, events } = withRelations;
 
-  const address = order.shippingAddress as { name: string; line1: string; line2: string | null; city: string; state: string; pincode: string; country: string };
+  const address = order.shippingAddress;
 
   return (
     <div className="space-y-6">
@@ -34,7 +32,7 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
         <div>
           <h2 className="font-display text-xl font-semibold">{order.orderNumber}</h2>
           <p className="text-xs text-muted-foreground">
-            {new Date(order.createdAt).toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online payment"}
+            {order.createdAt.toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online payment"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -48,7 +46,7 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
       <Card>
         <CardContent className="space-y-4 p-6">
           <ul className="space-y-3 text-sm">
-            {order.items.map((item) => (
+            {items.map((item) => (
               <li key={item.id} className="flex justify-between gap-3">
                 <span>
                   <span className="font-medium">{item.productName}</span>
@@ -90,12 +88,12 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
           <CardContent className="p-6">
             <h3 className="text-sm font-semibold">History</h3>
             <ul className="mt-3 space-y-2 text-sm">
-              {order.events.map((event) => (
+              {events.map((event) => (
                 <li key={event.id} className="flex gap-3">
                   <span className="mt-1.5 size-2 shrink-0 rounded-full bg-terracotta" aria-hidden="true" />
                   <div>
                     <p className="font-medium">{ORDER_STATUS_LABELS[event.status]}</p>
-                    <p className="text-xs text-muted-foreground">{new Date(event.createdAt).toLocaleString("en-IN")}</p>
+                    <p className="text-xs text-muted-foreground">{event.createdAt.toLocaleString("en-IN")}</p>
                   </div>
                 </li>
               ))}

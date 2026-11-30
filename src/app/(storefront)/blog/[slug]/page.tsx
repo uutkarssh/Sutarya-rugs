@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Query } from "node-appwrite";
 
-import { db, withDb } from "@/lib/db";
+import { findRow, T } from "@/lib/appwrite/tables";
+import { mapBlogPost } from "@/lib/appwrite/models";
+import { withData } from "@/lib/appwrite/client";
 import { SafeMarkdown } from "@/components/storefront/safe-markdown";
 
 export const revalidate = 300;
@@ -11,9 +14,10 @@ export const revalidate = 300;
 type Params = Promise<{ slug: string }>;
 
 async function getPost(slug: string) {
-  return withDb("blog.post", null, () =>
-    db.blogPost.findFirst({ where: { slug, published: true } }),
-  );
+  return withData("blog.post", null, async () => {
+    const row = await findRow(T.blogPosts, [Query.equal("slug", slug), Query.equal("published", true)]);
+    return row ? mapBlogPost(row) : null;
+  });
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
@@ -41,7 +45,7 @@ export default async function BlogPostPage({ params }: { params: Params }) {
       <h1 className="mt-4 font-display text-title font-medium tracking-tight sm:text-display">{post.title}</h1>
       {post.publishedAt && (
         <p className="mt-2 text-xs text-muted-foreground">
-          {new Date(post.publishedAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
+          {post.publishedAt.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
         </p>
       )}
       {post.coverImage && (

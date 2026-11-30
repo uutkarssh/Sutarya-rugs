@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 
 /**
  * Security headers per spec Section L.
- * CSP allows Razorpay Checkout (frame + script + connect) and Supabase.
+ * CSP allows Razorpay Checkout (frame + script + connect) and Appwrite
+ * (product image view URLs are served from *.cloud.appwrite.io).
  * Note: 'unsafe-inline' script style is required by Next.js's inline bootstrap
  * and by the Razorpay Checkout bundle; 'unsafe-eval' is NOT enabled in
  * production. It IS added in development only — React's dev runtime requires
@@ -17,9 +18,9 @@ const securityHeaders = [
       "default-src 'self'",
       `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://checkout.razorpay.com https://*.razorpay.com`,
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' blob: data: https://*.supabase.co",
+      "img-src 'self' blob: data: https://*.cloud.appwrite.io",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.supabase.co https://*.razorpay.com https://api.resend.com",
+      "connect-src 'self' https://*.cloud.appwrite.io https://*.razorpay.com https://api.resend.com",
       "frame-src https://api.razorpay.com https://*.razorpay.com",
       "frame-ancestors 'none'",
       "object-src 'none'",
@@ -41,8 +42,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
-        hostname: "*.supabase.co",
-        pathname: "/storage/v1/object/public/**",
+        hostname: "*.cloud.appwrite.io",
+        pathname: "/storage/buckets/**",
       },
     ],
   },

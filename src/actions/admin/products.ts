@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { db } from "@/lib/db";
+import { findRow, getRow, listRows, runTransaction, T, updateRow, ROW_ID_PATTERN } from "@/lib/appwrite/tables";
+import { mapCollection, mapImage, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
 import { slugify, uniqueSlug } from "@/lib/slug";
 import { productInput } from "@/lib/validation/product";
@@ -30,6 +32,10 @@ function zodFieldErrors(error: import("zod").ZodError): Record<string, string> {
   return out;
 }
 
+function newId(): string {
+  return ID.unique();
+}
+
 export async function createProduct(payload: unknown): Promise<ActionResult> {
   const admin = await requireAdmin();
 
@@ -40,18 +46,23 @@ export async function createProduct(payload: unknown): Promise<ActionResult> {
   const data = parsed.data;
 
   // Unique slug (server-generated from name when blank).
-  const existingSlugs = new Set((await db.product.findMany({ select: { slug: true } })).map((p) => p.slug));
+  const existingSlugs = new Set((await listRows(T.products)).map((p) => p.slug as string));
   const slug = uniqueSlug(data.slug || data.name, existingSlugs);
 
   // Unique SKUs across the catalogue (global uniqueness).
   const skuSet = new Set(data.variants.map((v) => v.sku));
-  const clash = await db.productVariant.findMany({ where: { sku: { in: [...skuSet] } }, select: { sku: true } });
+  const clash = await listRows(T.productVariants, [Query.equal("sku", [...skuSet])]);
   if (clash.length > 0) {
     return { ok: false, error: `SKU already in use: ${clash.map((c) => c.sku).join(", ")}`, fieldErrors: { "variants.0.sku": "One or more SKUs already exist" } };
   }
 
-  const product = await db.product.create({
-    data: {
+  const collectionRow = await getRow(T.collections, data.collectionId);
+  if (!collectionRow) return { ok: false, error: "Collection not found." };
+  const collection = mapCollection(collectionRow);
+
+  const productId = newId();
+  await runTransaction(async (tx) => {
+    await tx.create(T.products, productId, {
       name: data.name,
       slug,
       collectionId: data.collectionId,
@@ -69,50 +80,62 @@ export async function createProduct(payload: unknown): Promise<ActionResult> {
       isNew: data.isNew,
       seoTitle: data.seoTitle || null,
       seoDescription: data.seoDescription || null,
-      variants: {
-        create: data.variants.map((v) => ({
-          sku: v.sku,
-          label: v.label,
-          widthCm: v.widthCm,
-          lengthCm: v.lengthCm,
-          pricePaise: v.pricePaise,
-          compareAtPaise: v.compareAtPaise,
-          stock: v.stock,
-          isActive: true,
-        })),
-      },
-      images: {
-        create: data.images.map((img, i) => ({
+      archivedAt: null,
+    });
+    await tx.createMany(
+      T.productVariants,
+      data.variants.map((v) => ({
+        productId,
+        sku: v.sku,
+        label: v.label,
+        widthCm: v.widthCm,
+        lengthCm: v.lengthCm,
+        pricePaise: v.pricePaise,
+        compareAtPaise: v.compareAtPaise,
+        stock: v.stock,
+        isActive: true,
+      })),
+    );
+    if (data.images.length > 0) {
+      await tx.createMany(
+        T.productImages,
+        data.images.map((img, i) => ({
+          productId,
           url: img.url,
           alt: img.alt,
           sortOrder: i,
           isPrimary: img.isPrimary || (data.images.findIndex((x) => x.isPrimary) === -1 && i === 0),
         })),
-      },
-    },
-    include: { collection: { select: { slug: true } } },
+      );
+    }
   });
 
   await writeAudit({
     actorProfileId: admin.id,
     action: "product.create",
     entityType: "Product",
-    entityId: product.id,
-    diff: { name: product.name, slug: product.slug, variants: data.variants.length },
+    entityId: productId,
+    diff: { name: data.name, slug, variants: data.variants.length },
   });
-  revalidateCatalogue(product.slug, product.collection.slug);
+  revalidateCatalogue(slug, collection.slug);
 
-  return { ok: true, id: product.id, slug: product.slug };
+  return { ok: true, id: productId, slug };
 }
 
 export async function updateProduct(id: string, payload: unknown): Promise<ActionResult> {
   const admin = await requireAdmin();
 
-  const existing = await db.product.findUnique({
-    where: { id },
-    include: { variants: true, images: true, collection: { select: { slug: true } } },
-  });
-  if (!existing) return { ok: false, error: "Product not found." };
+  const existingRow = await getRow(T.products, id);
+  if (!existingRow) return { ok: false, error: "Product not found." };
+  const existing = mapProduct(existingRow);
+  const [variantRows, imageRows, collectionRow] = await Promise.all([
+    listRows(T.productVariants, [Query.equal("productId", id)]),
+    listRows(T.productImages, [Query.equal("productId", id)]),
+    getRow(T.collections, existing.collectionId),
+  ]);
+  const existingVariants = variantRows.map(mapVariant);
+  const existingImages = imageRows.map(mapImage);
+  const collectionSlug = collectionRow ? mapCollection(collectionRow).slug : "";
 
   const parsed = productInput.safeParse(payload);
   if (!parsed.success) {
@@ -123,94 +146,89 @@ export async function updateProduct(id: string, payload: unknown): Promise<Actio
   // Slug uniqueness (excluding this product).
   const desiredSlug = slugify(data.slug || data.name);
   if (desiredSlug !== existing.slug) {
-    const taken = await db.product.findFirst({ where: { slug: desiredSlug, NOT: { id } }, select: { id: true } });
-    if (taken) {
+    const taken = await findRow(T.products, [Query.equal("slug", desiredSlug)]);
+    if (taken && taken.$id !== id) {
       return { ok: false, error: "That URL slug is already used by another product.", fieldErrors: { slug: "Slug already in use" } };
     }
   }
 
   // SKU uniqueness: new SKUs may not collide with OTHER products' variants.
   const skuSet = new Set(data.variants.map((v) => v.sku));
-  const clash = await db.productVariant.findMany({
-    where: { sku: { in: [...skuSet] }, productId: { not: id } },
-    select: { sku: true },
-  });
+  const clashRows = await listRows(T.productVariants, [Query.equal("sku", [...skuSet])]);
+  const clash = clashRows.map(mapVariant).filter((v) => v.productId !== id);
   if (clash.length > 0) {
     return { ok: false, error: `SKU already in use: ${clash.map((c) => c.sku).join(", ")}` };
   }
 
-  await db.$transaction(async (tx) => {
-    await tx.product.update({
-      where: { id },
-      data: {
-        name: data.name,
-        slug: desiredSlug,
-        collectionId: data.collectionId,
-        shortDescription: data.shortDescription || null,
-        description: data.description || null,
-        material: data.material || null,
-        weaveType: data.weaveType,
-        origin: data.origin || null,
-        colors: data.colors,
-        tags: data.tags,
-        careInstructions: data.careInstructions || null,
-        weightGrams: data.weightGrams,
-        isActive: data.isActive,
-        isFeatured: data.isFeatured,
-        isNew: data.isNew,
-        seoTitle: data.seoTitle || null,
-        seoDescription: data.seoDescription || null,
-        archivedAt: null,
-      },
+  const keepSkus = new Set(data.variants.map((v) => v.sku));
+  await runTransaction(async (tx) => {
+    await tx.update(T.products, id, {
+      name: data.name,
+      slug: desiredSlug,
+      collectionId: data.collectionId,
+      shortDescription: data.shortDescription || null,
+      description: data.description || null,
+      material: data.material || null,
+      weaveType: data.weaveType,
+      origin: data.origin || null,
+      colors: data.colors,
+      tags: data.tags,
+      careInstructions: data.careInstructions || null,
+      weightGrams: data.weightGrams,
+      isActive: data.isActive,
+      isFeatured: data.isFeatured,
+      isNew: data.isNew,
+      seoTitle: data.seoTitle || null,
+      seoDescription: data.seoDescription || null,
+      archivedAt: null,
     });
 
     // Replace variants: delete removed, upsert kept (by sku).
-    const keepSkus = new Set(data.variants.map((v) => v.sku));
-    await tx.productVariant.deleteMany({ where: { productId: id, sku: { notIn: [...keepSkus] } } });
+    for (const v of existingVariants) {
+      if (!keepSkus.has(v.sku)) await tx.delete(T.productVariants, v.id);
+    }
     for (const v of data.variants) {
-      const current = existing.variants.find((x) => x.sku === v.sku);
+      const current = existingVariants.find((x) => x.sku === v.sku);
       if (current) {
-        await tx.productVariant.update({
-          where: { id: current.id },
-          data: {
-            label: v.label,
-            widthCm: v.widthCm,
-            lengthCm: v.lengthCm,
-            pricePaise: v.pricePaise,
-            compareAtPaise: v.compareAtPaise,
-            stock: v.stock,
-            isActive: true,
-          },
+        await tx.update(T.productVariants, current.id, {
+          label: v.label,
+          widthCm: v.widthCm,
+          lengthCm: v.lengthCm,
+          pricePaise: v.pricePaise,
+          compareAtPaise: v.compareAtPaise,
+          stock: v.stock,
+          isActive: true,
         });
       } else {
-        await tx.productVariant.create({
-          data: {
-            productId: id,
-            sku: v.sku,
-            label: v.label,
-            widthCm: v.widthCm,
-            lengthCm: v.lengthCm,
-            pricePaise: v.pricePaise,
-            compareAtPaise: v.compareAtPaise,
-            stock: v.stock,
-            isActive: true,
-          },
+        await tx.create(T.productVariants, newId(), {
+          productId: id,
+          sku: v.sku,
+          label: v.label,
+          widthCm: v.widthCm,
+          lengthCm: v.lengthCm,
+          pricePaise: v.pricePaise,
+          compareAtPaise: v.compareAtPaise,
+          stock: v.stock,
+          isActive: true,
         });
       }
     }
 
     // Replace images wholesale (they carry no history).
-    await tx.productImage.deleteMany({ where: { productId: id } });
+    for (const img of existingImages) {
+      await tx.delete(T.productImages, img.id);
+    }
     if (data.images.length > 0) {
-      await tx.productImage.createMany({
-        data: data.images.map((img, i) => ({
+      await tx.createMany(
+        T.productImages,
+        data.images.map((img, i) => ({
           productId: id,
           url: img.url,
           alt: img.alt,
           sortOrder: i,
           isPrimary: img.isPrimary || (data.images.findIndex((x) => x.isPrimary) === -1 && i === 0),
         })),
-      });
+      );
     }
   });
 
@@ -223,12 +241,12 @@ export async function updateProduct(id: string, payload: unknown): Promise<Actio
       name: { from: existing.name, to: data.name },
       active: { from: existing.isActive, to: data.isActive },
       minPrice: {
-        from: existing.variants.length ? Math.min(...existing.variants.map((v) => v.pricePaise)) : null,
+        from: existingVariants.length ? Math.min(...existingVariants.map((v) => v.pricePaise)) : null,
         to: Math.min(...data.variants.map((v) => v.pricePaise)),
       },
     },
   });
-  revalidateCatalogue(desiredSlug, existing.collection.slug);
+  revalidateCatalogue(desiredSlug, collectionSlug);
   if (existing.slug !== desiredSlug) revalidatePath(`/products/${existing.slug}`);
 
   return { ok: true, id, slug: desiredSlug };
@@ -236,12 +254,14 @@ export async function updateProduct(id: string, payload: unknown): Promise<Actio
 
 export async function archiveProduct(id: string, archived: boolean): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const product = await db.product.findUnique({ where: { id }, include: { collection: { select: { slug: true } } } });
-  if (!product) return { ok: false, error: "Product not found." };
+  const productRow = await getRow(T.products, id);
+  if (!productRow) return { ok: false, error: "Product not found." };
+  const product = mapProduct(productRow);
+  const collectionRow = await getRow(T.collections, product.collectionId);
 
-  await db.product.update({
-    where: { id },
-    data: { archivedAt: archived ? new Date() : null, isActive: archived ? false : product.isActive },
+  await updateRow(T.products, id, {
+    archivedAt: archived ? new Date().toISOString() : null,
+    isActive: archived ? false : product.isActive,
   });
 
   await writeAudit({
@@ -251,25 +271,31 @@ export async function archiveProduct(id: string, archived: boolean): Promise<Act
     entityId: id,
     diff: { name: product.name },
   });
-  revalidateCatalogue(product.slug, product.collection.slug);
+  revalidateCatalogue(product.slug, collectionRow ? mapCollection(collectionRow).slug : undefined);
   return { ok: true };
 }
 
 /** Hard delete allowed ONLY when the product has never been ordered. */
 export async function deleteProduct(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const product = await db.product.findUnique({
-    where: { id },
-    include: { variants: { select: { id: true } }, collection: { select: { slug: true } } },
-  });
-  if (!product) return { ok: false, error: "Product not found." };
+  const productRow = await getRow(T.products, id);
+  if (!productRow) return { ok: false, error: "Product not found." };
+  const product = mapProduct(productRow);
 
-  const orderedCount = await db.orderItem.count({ where: { variantId: { in: product.variants.map((v) => v.id) } } });
+  const variantRows = await listRows(T.productVariants, [Query.equal("productId", id)]);
+  const variants = variantRows.map(mapVariant);
+  const itemRows = await listRows(T.orderItems, [Query.equal("variantId", variants.map((v) => v.id))]);
+  const orderedCount = itemRows.length;
   if (orderedCount > 0) {
     return { ok: false, error: `This product appears in ${orderedCount} order item(s). Archive it instead — history is never deleted.` };
   }
 
-  await db.product.delete({ where: { id } });
+  await runTransaction(async (tx) => {
+    for (const v of variants) await tx.delete(T.productVariants, v.id);
+    const imageRows = await listRows(T.productImages, [Query.equal("productId", id)]);
+    for (const img of imageRows) await tx.delete(T.productImages, img.$id);
+    await tx.delete(T.products, id);
+  });
   await writeAudit({
     actorProfileId: admin.id,
     action: "product.delete",
@@ -277,24 +303,29 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
     entityId: id,
     diff: { name: product.name },
   });
-  revalidateCatalogue(product.slug, product.collection.slug);
+  const collectionRow = await getRow(T.collections, product.collectionId);
+  revalidateCatalogue(product.slug, collectionRow ? mapCollection(collectionRow).slug : undefined);
   return { ok: true };
 }
 
 export async function duplicateProduct(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
-  const source = await db.product.findUnique({
-    where: { id },
-    include: { variants: true, images: true, collection: { select: { slug: true } } },
-  });
-  if (!source) return { ok: false, error: "Product not found." };
+  const sourceRow = await getRow(T.products, id);
+  if (!sourceRow) return { ok: false, error: "Product not found." };
+  const source = mapProduct(sourceRow);
+  const [variantRows, imageRows] = await Promise.all([
+    listRows(T.productVariants, [Query.equal("productId", id)]),
+    listRows(T.productImages, [Query.equal("productId", id)]),
+  ]);
+  const sourceVariants = variantRows.map(mapVariant);
+  const sourceImages = imageRows.map(mapImage);
 
-  const existingSlugs = new Set((await db.product.findMany({ select: { slug: true } })).map((p) => p.slug));
+  const existingSlugs = new Set((await listRows(T.products)).map((p) => p.slug as string));
   const slug = uniqueSlug(`${source.slug}-copy`, existingSlugs);
 
   // Generate non-colliding SKUs by suffixing.
-  const allSkus = new Set((await db.productVariant.findMany({ select: { sku: true } })).map((v) => v.sku));
-  const variants = source.variants.map((v) => {
+  const allSkus = new Set((await listRows(T.productVariants)).map((v) => v.sku as string));
+  const variants = sourceVariants.map((v) => {
     let sku = `${v.sku}-C`;
     let n = 2;
     while (allSkus.has(sku)) sku = `${v.sku}-C${n++}`;
@@ -311,8 +342,9 @@ export async function duplicateProduct(id: string): Promise<ActionResult> {
     };
   });
 
-  const copy = await db.product.create({
-    data: {
+  const copyId = newId();
+  await runTransaction(async (tx) => {
+    await tx.create(T.products, copyId, {
       name: `${source.name} (Copy)`,
       slug,
       collectionId: source.collectionId,
@@ -330,47 +362,58 @@ export async function duplicateProduct(id: string): Promise<ActionResult> {
       isNew: false,
       seoTitle: source.seoTitle,
       seoDescription: source.seoDescription,
-      variants: { create: variants },
-      images: {
-        create: source.images.map((img) => ({
+      archivedAt: null,
+    });
+    await tx.createMany(
+      T.productVariants,
+      variants.map((v) => ({ ...v, productId: copyId })),
+    );
+    if (sourceImages.length > 0) {
+      await tx.createMany(
+        T.productImages,
+        sourceImages.map((img) => ({
+          productId: copyId,
           url: img.url,
           alt: img.alt,
           sortOrder: img.sortOrder,
           isPrimary: img.isPrimary,
         })),
-      },
-    },
+      );
+    }
   });
 
   await writeAudit({
     actorProfileId: admin.id,
     action: "product.duplicate",
     entityType: "Product",
-    entityId: copy.id,
+    entityId: copyId,
     diff: { from: source.slug, to: slug },
   });
-  revalidateCatalogue(copy.slug, source.collection.slug);
-  return { ok: true, id: copy.id };
+  const collectionRow = await getRow(T.collections, source.collectionId);
+  revalidateCatalogue(slug, collectionRow ? mapCollection(collectionRow).slug : undefined);
+  return { ok: true, id: copyId };
 }
 
 /** Bulk activate/deactivate from the products table. */
 export async function setProductsActive(ids: string[], active: boolean): Promise<ActionResult> {
   const admin = await requireAdmin();
-  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200) {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200 || ids.some((id) => !ROW_ID_PATTERN.test(id))) {
     return { ok: false, error: "Invalid product selection." };
   }
 
-  const result = await db.product.updateMany({
-    where: { id: { in: ids } },
-    data: { isActive: active, archivedAt: active ? null : undefined },
-  });
+  const products = (await listRows(T.products)).map(mapProduct).filter((p) => ids.includes(p.id));
+  await Promise.all(
+    products.map((p) =>
+      updateRow(T.products, p.id, { isActive: active, ...(active ? { archivedAt: null } : {}) }),
+    ),
+  );
 
   await writeAudit({
     actorProfileId: admin.id,
     action: active ? "product.bulk_activate" : "product.bulk_deactivate",
     entityType: "Product",
     entityId: "bulk",
-    diff: { count: result.count },
+    diff: { count: products.length },
   });
 
   revalidatePath("/");

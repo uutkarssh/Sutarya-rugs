@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Printer } from "lucide-react";
 
-import { db } from "@/lib/db";
+import { getOrderById } from "@/lib/orders-data";
+import { getRow, T } from "@/lib/appwrite/tables";
+import { mapProfile } from "@/lib/appwrite/models";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
@@ -24,20 +26,18 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
   await requireAdmin();
 
   const { id } = await params;
-  const order = await db.order.findUnique({
-    where: { id },
-    include: {
-      items: true,
-      payments: { orderBy: { createdAt: "desc" } },
-      events: { orderBy: { createdAt: "asc" } },
-      profile: { select: { id: true, name: true, email: true } },
-    },
-  });
-  if (!order) notFound();
-
-  const address = order.shippingAddress as {
-    name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string; country: string;
+  const withRelations = await getOrderById(id);
+  if (!withRelations) notFound();
+  const { order, items, events, payments } = {
+    order: withRelations.order,
+    items: withRelations.items,
+    events: withRelations.events,
+    payments: [...withRelations.payments].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
   };
+  const profileRow = order.profileId ? await getRow(T.profiles, order.profileId) : null;
+  const profile = profileRow ? mapProfile(profileRow) : null;
+
+  const address = order.shippingAddress;
 
   return (
     <div className="space-y-6">
@@ -76,7 +76,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
             <CardHeader><CardTitle>Items</CardTitle></CardHeader>
             <CardContent>
               <ul className="space-y-3 text-sm">
-                {order.items.map((item) => (
+                {items.map((item) => (
                   <li key={item.id} className="flex items-start justify-between gap-3">
                     <span className="min-w-0">
                       <span className="font-medium">{item.productName}</span>
@@ -102,14 +102,14 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
             <CardHeader><CardTitle>Timeline</CardTitle></CardHeader>
             <CardContent>
               <ol className="space-y-3 text-sm">
-                {order.events.map((event) => (
+                {events.map((event) => (
                   <li key={event.id} className="flex gap-3">
                     <span className="mt-1.5 size-2 shrink-0 rounded-full bg-terracotta" aria-hidden="true" />
                     <div>
                       <p className="font-medium">{ORDER_STATUS_LABELS[event.status] ?? event.status}</p>
                       {event.note && <p className="text-muted-foreground">{event.note}</p>}
                       <p className="text-xs text-muted-foreground">
-                        {new Date(event.createdAt).toLocaleString("en-IN")}
+                        {event.createdAt.toLocaleString("en-IN")}
                       </p>
                     </div>
                   </li>
@@ -118,12 +118,12 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
             </CardContent>
           </Card>
 
-          {order.payments.length > 0 && (
+          {payments.length > 0 && (
             <Card>
               <CardHeader><CardTitle>Payment records</CardTitle></CardHeader>
               <CardContent>
                 <ul className="space-y-2 text-sm">
-                  {order.payments.map((payment) => (
+                  {payments.map((payment) => (
                     <li key={payment.id} className="flex flex-wrap justify-between gap-2">
                       <span className="text-muted-foreground">
                         {payment.razorpayPaymentId ?? payment.razorpayOrderId ?? "—"} · {payment.status}
@@ -151,9 +151,9 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
           <Card>
             <CardHeader><CardTitle>Customer</CardTitle></CardHeader>
             <CardContent className="text-sm leading-relaxed">
-              {order.profile ? (
-                <Link href={`/admin/customers?q=${encodeURIComponent(order.profile.email)}`} className="font-medium underline-offset-4 hover:underline">
-                  {order.profile.name ?? order.profile.email}
+              {profile ? (
+                <Link href={`/admin/customers?q=${encodeURIComponent(profile.email)}`} className="font-medium underline-offset-4 hover:underline">
+                  {profile.name ?? profile.email}
                 </Link>
               ) : (
                 <p className="font-medium">Guest checkout</p>

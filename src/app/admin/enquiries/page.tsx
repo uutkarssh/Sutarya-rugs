@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapEnquiry } from "@/lib/appwrite/models";
 import { EnquiryList } from "@/components/admin/enquiry-list";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
@@ -13,10 +15,9 @@ export default async function AdminEnquiriesPage() {
   // from streaming into the response (defense in depth, spec Section H).
   await requireAdmin();
 
-  const enquiries = await db.enquiry.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const enquiries = (
+    await listRows(T.enquiries, [Query.orderDesc("$createdAt"), Query.limit(200)], { all: false })
+  ).map(mapEnquiry);
 
   return <EnquiryList enquiries={enquiries} />;
 }

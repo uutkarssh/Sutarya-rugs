@@ -1,13 +1,18 @@
 import "server-only";
 
-import { db } from "@/lib/db";
+import { Operator, Query } from "node-appwrite";
+
+import { createRow, deleteRow, isConflict, isRowNotFound, listRows, T, updateRow } from "@/lib/appwrite/tables";
 
 /**
  * DB-backed fixed-window rate limiter (spec Section L) — works on serverless
- * because the window state lives in Postgres, not process memory.
+ * because the window state lives in Appwrite, not process memory.
  *
- * Limits are enforced per key (e.g. "login:1.2.3.4"). Each window counts
- * requests; expired buckets are swept opportunistically.
+ * Bucket row id is deterministic (`name:ip:windowStartMs`), so the first
+ * request in a window creates the row and later requests atomically
+ * increment it (Appwrite atomic numeric operators — race-free counters).
+ * Limits are enforced per key (e.g. "login:1.2.3.4"). Expired buckets are
+ * swept opportunistically.
  */
 export type RateLimitRule = { limit: number; windowSeconds: number };
 
@@ -30,21 +35,31 @@ export async function rateLimit(name: RateLimitName, identifier: string): Promis
   const windowStart = new Date(Math.floor(now.getTime() / (rule.windowSeconds * 1000)) * rule.windowSeconds * 1000);
   const key = `${name}:${identifier}`;
   const expiresAt = new Date(windowStart.getTime() + rule.windowSeconds * 1000);
+  // Appwrite row ids allow [a-zA-Z0-9._-] and max 36 chars — hash the key and
+  // append the window start (deterministic per bucket, fits the limit).
+  const { createHash } = await import("node:crypto");
+  const rowId = `${createHash("sha1").update(key).digest("hex").slice(0, 22)}${windowStart.getTime()}`;
 
   try {
-    // Atomic upsert-and-count: increments the current window in one statement.
-    const result = await db.$queryRaw<{ count: number }[]>`
-      INSERT INTO "RateLimitBucket" ("id", "key", "windowStart", "count", "expiresAt")
-      VALUES (gen_random_uuid()::text, ${key}::text, ${windowStart}::timestamp, 1, ${expiresAt}::timestamp)
-      ON CONFLICT ("key", "windowStart")
-      DO UPDATE SET "count" = "RateLimitBucket"."count" + 1
-      RETURNING "count" as count
-    `;
-    const count = Number(result[0]?.count ?? 1);
+    let count: number;
+    try {
+      // First request of the window creates the bucket with count 1.
+      await createRow(T.rateLimitBuckets, rowId, { key, windowStart: windowStart.toISOString(), count: 1, expiresAt: expiresAt.toISOString() });
+      count = 1;
+    } catch (e) {
+      if (isConflict(e) || isRowNotFound(e)) {
+        // Bucket already exists — atomic increment (race-free).
+        const row = await updateRow(T.rateLimitBuckets, rowId, { count: Operator.increment(1) });
+        count = typeof row.count === "number" ? row.count : 1;
+      } else {
+        throw e;
+      }
+    }
 
     // Opportunistic sweep of expired buckets (cheap, indexed on expiresAt).
     if (Math.random() < 0.05) {
-      await db.rateLimitBucket.deleteMany({ where: { expiresAt: { lt: now } } });
+      const stale = await listRows(T.rateLimitBuckets, [Query.lessThan("expiresAt", now.toISOString()), Query.limit(50)], { all: false });
+      await Promise.all(stale.map((r) => deleteRow(T.rateLimitBuckets, (r as { $id: string }).$id).catch(() => {})));
     }
 
     return count <= rule.limit;
@@ -52,8 +67,8 @@ export async function rateLimit(name: RateLimitName, identifier: string): Promis
     // Fail open on limiter infrastructure errors? NO — fail CLOSED for
     // security-sensitive endpoints is safer, but a limiter outage would
     // block all orders. Compromise: log and allow (the limiter is a
-    // protection layer, not the primary control). Database errors on the
-    // main path will still fail the request.
+    // protection layer, not the primary control). Data errors on the main
+    // path still fail the request.
     console.error("[rate-limit] error:", e instanceof Error ? e.message : "unknown");
     return true;
   }

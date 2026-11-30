@@ -2,14 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { createRow, deleteRow, getRow, listRows, T, updateRow } from "@/lib/appwrite/tables";
+import { mapAddress } from "@/lib/appwrite/models";
 import { getSessionUser } from "@/lib/auth/session";
 import { addressSchema } from "@/lib/validation/auth";
+import { ROW_ID_PATTERN } from "@/lib/appwrite/tables";
 
 /** Account actions (spec Section I): addresses and profile. All ownership-checked. */
 
-const addressIdSchema = z.object({ addressId: z.string().cuid() }).strict();
+const addressIdSchema = z.object({ addressId: z.string().regex(ROW_ID_PATTERN, "Invalid address id") }).strict();
 
 export async function addAddress(payload: unknown): Promise<{ ok: true } | { ok: false; error: string; fieldErrors?: Record<string, string> }> {
   const user = await getSessionUser();
@@ -27,23 +30,24 @@ export async function addAddress(payload: unknown): Promise<{ ok: true } | { ok:
   const d = parsed.data;
 
   // Only one default at a time.
+  const existingRows = await listRows(T.addresses, [Query.equal("profileId", user.id)]);
+  const existing = existingRows.map(mapAddress);
   if (d.isDefault) {
-    await db.address.updateMany({ where: { profileId: user.id, isDefault: true }, data: { isDefault: false } });
+    await Promise.all(
+      existing.filter((a) => a.isDefault).map((a) => updateRow(T.addresses, a.id, { isDefault: false })),
+    );
   }
-  const existing = await db.address.count({ where: { profileId: user.id } });
-  await db.address.create({
-    data: {
-      profileId: user.id,
-      name: d.name,
-      phone: d.phone,
-      line1: d.line1,
-      line2: d.line2 || null,
-      city: d.city,
-      state: d.state,
-      pincode: d.pincode,
-      country: d.country,
-      isDefault: d.isDefault || existing === 0,
-    },
+  await createRow(T.addresses, crypto.randomUUID().replace(/-/g, ""), {
+    profileId: user.id,
+    name: d.name,
+    phone: d.phone,
+    line1: d.line1,
+    line2: d.line2 || null,
+    city: d.city,
+    state: d.state,
+    pincode: d.pincode,
+    country: d.country,
+    isDefault: d.isDefault || existing.length === 0,
   });
   revalidatePath("/account/addresses");
   return { ok: true };
@@ -54,8 +58,9 @@ export async function updateAddress(addressId: string, payload: unknown): Promis
   if (!user) return { ok: false, error: "Please sign in." };
 
   // OWNERSHIP: the address must belong to the caller (spec Section L).
-  const existing = await db.address.findFirst({ where: { id: addressId, profileId: user.id } });
-  if (!existing) return { ok: false, error: "Address not found." };
+  const existingRow = await getRow(T.addresses, addressId);
+  const existing = existingRow ? mapAddress(existingRow) : null;
+  if (!existing || existing.profileId !== user.id) return { ok: false, error: "Address not found." };
 
   const parsed = addressSchema.safeParse(payload);
   if (!parsed.success) {
@@ -69,21 +74,21 @@ export async function updateAddress(addressId: string, payload: unknown): Promis
   const d = parsed.data;
 
   if (d.isDefault) {
-    await db.address.updateMany({ where: { profileId: user.id, isDefault: true }, data: { isDefault: false } });
+    const others = (await listRows(T.addresses, [Query.equal("profileId", user.id)])).map(mapAddress);
+    await Promise.all(
+      others.filter((a) => a.isDefault && a.id !== addressId).map((a) => updateRow(T.addresses, a.id, { isDefault: false })),
+    );
   }
-  await db.address.update({
-    where: { id: addressId },
-    data: {
-      name: d.name,
-      phone: d.phone,
-      line1: d.line1,
-      line2: d.line2 || null,
-      city: d.city,
-      state: d.state,
-      pincode: d.pincode,
-      country: d.country,
-      isDefault: d.isDefault,
-    },
+  await updateRow(T.addresses, addressId, {
+    name: d.name,
+    phone: d.phone,
+    line1: d.line1,
+    line2: d.line2 || null,
+    city: d.city,
+    state: d.state,
+    pincode: d.pincode,
+    country: d.country,
+    isDefault: d.isDefault,
   });
   revalidatePath("/account/addresses");
   return { ok: true };
@@ -97,8 +102,11 @@ export async function deleteAddress(payload: unknown): Promise<{ ok: true } | { 
   if (!parsed.success) return { ok: false, error: "Invalid input." };
 
   // Ownership scoped delete — can never remove another user's address.
-  const deleted = await db.address.deleteMany({ where: { id: parsed.data.addressId, profileId: user.id } });
-  if (deleted.count === 0) return { ok: false, error: "Address not found." };
+  const row = await getRow(T.addresses, parsed.data.addressId);
+  if (!row || (row as { profileId?: string }).profileId !== user.id) {
+    return { ok: false, error: "Address not found." };
+  }
+  await deleteRow(T.addresses, parsed.data.addressId);
   revalidatePath("/account/addresses");
   return { ok: true };
 }
@@ -128,7 +136,8 @@ export async function updateProfile(payload: unknown): Promise<{ ok: true } | { 
   const d = parsed.data;
   const phone = d.phone === "" ? null : d.phone.replace(/\D/g, "").replace(/^(91|0)/, "");
 
-  await db.profile.update({ where: { id: user.id }, data: { name: d.name, phone } });
+  // Never touch role/email here — only name and phone.
+  await updateRow(T.profiles, user.id, { name: d.name, phone });
   revalidatePath("/account/profile");
   return { ok: true };
 }

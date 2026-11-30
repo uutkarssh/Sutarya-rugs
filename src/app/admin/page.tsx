@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Query } from "node-appwrite";
 import { AlertTriangle, ArrowRight, IndianRupee, MessageSquareText, Package, ShoppingCart } from "lucide-react";
 
-import { db } from "@/lib/db";
+import { listRows, T } from "@/lib/appwrite/tables";
+import { mapEnquiry, mapOrder, mapOrderItem, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { getStoreSettings } from "@/lib/settings";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
@@ -32,46 +34,67 @@ export default async function AdminDashboardPage() {
 
   const settings = await getStoreSettings();
 
-  const paidOrCod = { status: { not: "CANCELLED" as const } };
-
-  const [todayOrders, monthOrders, pendingOrders, newEnquiries, topProducts, recentOrders, last7Days] = await Promise.all([
-    db.order.count({ where: { createdAt: { gte: istDayStart() }, ...paidOrCod } }),
-    db.order.count({ where: { createdAt: { gte: istMonthStart() }, ...paidOrCod } }),
-    db.order.count({ where: { status: { in: ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"] } } }),
-    db.enquiry.count({ where: { status: "NEW" } }),
-    db.orderItem.groupBy({
-      by: ["productName"],
-      _sum: { quantity: true },
-      orderBy: { _sum: { quantity: "desc" } },
-      take: 5,
-    }),
-    db.order.findMany({ orderBy: { createdAt: "desc" }, take: 6 }),
-    Promise.all(
-      Array.from({ length: 7 }, (_, i) => {
-        const dayStart = istDayStart(6 - i);
-        const dayEnd = istDayStart(5 - i);
-        return db.order.aggregate({
-          _count: { _all: true },
-          _sum: { totalPaise: true },
-          where: { createdAt: { gte: dayStart, lt: dayEnd }, status: { not: "CANCELLED" } },
-        });
-      }),
-    ),
+  // Dashboard aggregates run in memory over the order tables (store scale:
+  // hundreds to low-thousands of orders — same approach as admin filters).
+  const [orderRows, enquiryRows, itemRows, variantRows, productRows] = await Promise.all([
+    listRows(T.orders, [Query.orderDesc("$createdAt")]),
+    listRows(T.enquiries, [Query.equal("status", "NEW")]),
+    listRows(T.orderItems, []),
+    listRows(T.productVariants, [Query.equal("isActive", true)]),
+    listRows(T.products, []),
   ]);
+  const allOrders = orderRows.map(mapOrder);
+  const enquiries = enquiryRows.map(mapEnquiry);
+  const items = itemRows.map(mapOrderItem);
+  const variants = variantRows.map(mapVariant);
+  const products = productRows.map(mapProduct);
 
-  const todayRevenueAgg = await db.order.aggregate({ _sum: { totalPaise: true }, where: { createdAt: { gte: istDayStart() }, ...paidOrCod } });
-  const monthRevenueAgg = await db.order.aggregate({ _sum: { totalPaise: true }, where: { createdAt: { gte: istMonthStart() }, ...paidOrCod } });
+  const notCancelled = allOrders.filter((o) => o.status !== "CANCELLED");
+  const dayStart = istDayStart();
+  const monthStart = istMonthStart();
+  const todayOrders = notCancelled.filter((o) => o.createdAt >= dayStart).length;
+  const monthOrders = notCancelled.filter((o) => o.createdAt >= monthStart).length;
+  const todayRevenue = notCancelled.filter((o) => o.createdAt >= dayStart).reduce((sum, o) => sum + o.totalPaise, 0);
+  const monthRevenue = notCancelled.filter((o) => o.createdAt >= monthStart).reduce((sum, o) => sum + o.totalPaise, 0);
+  const pendingOrders = allOrders.filter((o) => ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"].includes(o.status)).length;
 
-  const todayRevenue = todayRevenueAgg._sum?.totalPaise ?? 0;
-  const monthRevenue = monthRevenueAgg._sum?.totalPaise ?? 0;
-  const maxDayRevenue = Math.max(1, ...last7Days.map((d) => d._sum.totalPaise ?? 0));
+  // Top products: quantity summed per product name.
+  const qtyByName = new Map<string, number>();
+  for (const item of items) {
+    qtyByName.set(item.productName, (qtyByName.get(item.productName) ?? 0) + item.quantity);
+  }
+  const topProducts = [...qtyByName.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([productName, quantity]) => ({ productName, quantity }));
+
+  const recentOrders = allOrders.slice(0, 6);
+
+  const last7Days = Array.from({ length: 7 }, (_, i) => {
+    const start = istDayStart(6 - i);
+    const end = istDayStart(5 - i);
+    const dayOrders = notCancelled.filter((o) => o.createdAt >= start && o.createdAt < end);
+    return { count: dayOrders.length, revenue: dayOrders.reduce((sum, o) => sum + o.totalPaise, 0) };
+  });
+  const maxDayRevenue = Math.max(1, ...last7Days.map((d) => d.revenue));
 
   const stats = [
     { label: "Orders today", value: String(todayOrders), hint: `this month: ${monthOrders}`, icon: ShoppingCart, href: "/admin/orders" },
     { label: "Revenue today", value: formatPaise(todayRevenue), hint: `this month: ${formatPaise(monthRevenue)}`, icon: IndianRupee, href: "/admin/orders" },
     { label: "Pending orders", value: String(pendingOrders), hint: "awaiting action", icon: Package, href: "/admin/orders?status=CONFIRMED" },
-    { label: "New enquiries", value: String(newEnquiries), hint: "custom / wholesale / contact", icon: MessageSquareText, href: "/admin/enquiries" },
+    { label: "New enquiries", value: String(enquiries.length), hint: "custom / wholesale / contact", icon: MessageSquareText, href: "/admin/enquiries" },
   ];
+
+  const lowStock = variants
+    .filter((v) => v.stock <= settings.lowStockThreshold)
+    .sort((a, b) => a.stock - b.stock)
+    .slice(0, 6)
+    .map((v) => ({
+      id: v.id,
+      label: v.label,
+      stock: v.stock,
+      productName: products.find((p) => p.id === v.productId)?.name ?? v.sku,
+    }));
 
   return (
     <div className="space-y-6">
@@ -107,14 +130,14 @@ export default async function AdminDashboardPage() {
           <CardContent>
             <div className="flex h-40 items-end gap-2" role="img" aria-label={`Daily revenue for the last 7 days, maximum ${formatPaise(maxDayRevenue)}`}>
               {last7Days.map((day, i) => {
-                const revenue = day._sum.totalPaise ?? 0;
+                const revenue = day.revenue;
                 const height = Math.round((revenue / maxDayRevenue) * 100);
                 return (
                   <div key={i} className="flex min-w-0 flex-1 flex-col items-center gap-1">
                     <div
                       className="w-full rounded-t-md bg-terracotta/80"
                       style={{ height: `${Math.max(height, revenue > 0 ? 6 : 2)}%` }}
-                      title={`${day._count._all} orders · ${formatPaise(revenue)}`}
+                      title={`${day.count} orders · ${formatPaise(revenue)}`}
                     />
                     <span className="text-[10px] text-muted-foreground">
                       {new Date(istDayStart(6 - i)).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
@@ -141,7 +164,7 @@ export default async function AdminDashboardPage() {
                 {topProducts.map((product) => (
                   <li key={product.productName} className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate">{product.productName}</span>
-                    <Badge variant="secondary">{product._sum.quantity ?? 0} sold</Badge>
+                    <Badge variant="secondary">{product.quantity} sold</Badge>
                   </li>
                 ))}
               </ul>
@@ -198,37 +221,26 @@ export default async function AdminDashboardPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            <LowStockList threshold={settings.lowStockThreshold} />
+            {lowStock.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing running low. Threshold: {settings.lowStockThreshold} units.</p>
+            ) : (
+              <ul className="space-y-2.5 text-sm">
+                {lowStock.map((variant) => (
+                  <li key={variant.id} className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 truncate">
+                      {variant.productName}
+                      <span className="text-muted-foreground"> · {variant.label}</span>
+                    </span>
+                    <Badge variant={variant.stock === 0 ? "destructive" : "warning"}>
+                      {variant.stock === 0 ? "Out of stock" : `${variant.stock} left`}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       </div>
     </div>
-  );
-}
-
-async function LowStockList({ threshold }: { threshold: number }) {
-  const variants = await db.productVariant.findMany({
-    where: { stock: { lte: threshold }, isActive: true },
-    include: { product: { select: { name: true } } },
-    orderBy: { stock: "asc" },
-    take: 6,
-  });
-  if (variants.length === 0) {
-    return <p className="text-sm text-muted-foreground">Nothing running low. Threshold: {threshold} units.</p>;
-  }
-  return (
-    <ul className="space-y-2.5 text-sm">
-      {variants.map((variant) => (
-        <li key={variant.id} className="flex items-center justify-between gap-3">
-          <span className="min-w-0 truncate">
-            {variant.product.name}
-            <span className="text-muted-foreground"> · {variant.label}</span>
-          </span>
-          <Badge variant={variant.stock === 0 ? "destructive" : "warning"}>
-            {variant.stock === 0 ? "Out of stock" : `${variant.stock} left`}
-          </Badge>
-        </li>
-      ))}
-    </ul>
   );
 }

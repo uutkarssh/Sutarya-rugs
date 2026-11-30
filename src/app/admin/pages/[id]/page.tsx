@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getRow, T } from "@/lib/appwrite/tables";
+import { mapSitePage } from "@/lib/appwrite/models";
 import { ContentEditor } from "@/components/admin/content-editor";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -18,8 +19,9 @@ export default async function EditSitePagePage({ params }: { params: Params }) {
   await requireAdmin();
 
   const { id } = await params;
-  const page = await db.sitePage.findUnique({ where: { id } });
-  if (!page) notFound();
+  const row = await getRow(T.sitePages, id);
+  if (!row) notFound();
+  const page = mapSitePage(row);
 
   return (
     <div className="space-y-6">

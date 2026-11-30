@@ -1,8 +1,10 @@
 "use server";
 
 import { z } from "zod";
+import { Query } from "node-appwrite";
 
-import { db } from "@/lib/db";
+import { createRow, getRow, listRows, T, updateRow } from "@/lib/appwrite/tables";
+import { mapCartItem, mapVariant } from "@/lib/appwrite/models";
 import { getSessionUser } from "@/lib/auth/session";
 
 /**
@@ -10,6 +12,9 @@ import { getSessionUser } from "@/lib/auth/session";
  * CLIENT sends those lines here and they merge into the user's server cart,
  * so the bag survives device switches. Server actions run on the server —
  * the browser cart is read client-side and passed in as an argument.
+ *
+ * Cart rows are keyed by profile id ($id = profileId — one cart per user).
+ * Cart item rows carry a unique [cartId, variantId] index.
  */
 
 const guestLinesSchema = z
@@ -34,32 +39,31 @@ export async function mergeGuestCart(
   if (guestLines.length === 0) return { ok: true, merged: 0 };
 
   // Only merge SKUs that still exist as active variants.
-  const variants = await db.productVariant.findMany({
-    where: { sku: { in: guestLines.map((l) => l.variantSku) }, isActive: true },
-    select: { id: true, sku: true },
-  });
-  const bySku = new Map(variants.map((v) => [v.sku, v.id]));
+  const skus = guestLines.map((l) => l.variantSku);
+  const variantRows = await listRows(T.productVariants, [Query.equal("sku", skus), Query.equal("isActive", true)]);
+  const bySku = new Map(variantRows.map((v) => [v.sku as string, v.$id]));
 
-  const cart = await db.cart.upsert({
-    where: { profileId: user.id },
-    create: { profileId: user.id },
-    update: {},
-  });
+  // Ensure the cart row exists (row id = profile id).
+  const cart = await getRow(T.carts, user.id);
+  const cartId = cart ? user.id : (await createRow(T.carts, user.id, { profileId: user.id })).$id;
+
+  // Existing lines for this cart.
+  const existingRows = await listRows(T.cartItems, [Query.equal("cartId", cartId)]);
+  const existing = existingRows.map(mapCartItem);
 
   let merged = 0;
   for (const line of guestLines) {
     const variantId = bySku.get(line.variantSku);
     if (!variantId) continue;
-    const existing = await db.cartItem.findUnique({
-      where: { cartId_variantId: { cartId: cart.id, variantId } },
-    });
-    if (existing) {
-      await db.cartItem.update({
-        where: { id: existing.id },
-        data: { quantity: Math.min(50, existing.quantity + line.quantity) },
-      });
+    const current = existing.find((i) => i.variantId === variantId);
+    if (current) {
+      await updateRow(T.cartItems, current.id, { quantity: Math.min(50, current.quantity + line.quantity) });
     } else {
-      await db.cartItem.create({ data: { cartId: cart.id, variantId, quantity: line.quantity } });
+      await createRow(T.cartItems, crypto.randomUUID().replace(/-/g, ""), {
+        cartId,
+        variantId,
+        quantity: line.quantity,
+      });
     }
     merged++;
   }
@@ -74,16 +78,24 @@ export async function getServerCart(): Promise<
   const user = await getSessionUser();
   if (!user) return { ok: false };
 
-  const cart = await db.cart.findUnique({
-    where: { profileId: user.id },
-    include: { items: { include: { variant: { select: { sku: true, stock: true } } } } },
-  });
+  const cart = await getRow(T.carts, user.id);
   if (!cart) return { ok: true, lines: [] };
+
+  const itemRows = await listRows(T.cartItems, [Query.equal("cartId", user.id)]);
+  if (itemRows.length === 0) return { ok: true, lines: [] };
+  const items = itemRows.map(mapCartItem);
+
+  const variantRows = await Promise.all(items.map((i) => getRow(T.productVariants, i.variantId)));
+  const variants = variantRows.filter((r): r is NonNullable<typeof r> => r !== null).map(mapVariant).filter((v) => v.isActive);
 
   return {
     ok: true,
-    lines: cart.items
-      .filter((item) => item.variant.stock > 0)
-      .map((item) => ({ variantSku: item.variant.sku, quantity: Math.min(item.quantity, item.variant.stock) })),
+    lines: items
+      .map((item) => {
+        const variant = variants.find((v) => v.id === item.variantId);
+        if (!variant || variant.stock <= 0) return null;
+        return { variantSku: variant.sku, quantity: Math.min(item.quantity, variant.stock) };
+      })
+      .filter((l): l is { variantSku: string; quantity: number } => l !== null),
   };
 }

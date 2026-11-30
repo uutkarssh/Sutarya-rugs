@@ -3,9 +3,10 @@
 Production e-commerce storefront + admin panel for **Sutarya Rugs** — handwoven
 rugs, kilims, jute weaves and handicrafts from Bhadohi, Uttar Pradesh, India.
 
-**Status: all 8 phases complete.** Every phase has an honest verification report
-in [`docs/PHASE-N.md`](docs). All seeded products are clearly marked SAMPLE data
-to be replaced from the admin panel.
+**Status: all 8 phases complete + Phase 9 (Supabase → Appwrite migration)
+verified.** Every phase has an honest verification report in
+[`docs/PHASE-0.md`](docs) → [`docs/PHASE-9.md`](docs). All seeded products
+are clearly marked SAMPLE data to be replaced from the admin panel.
 
 ## Stack
 
@@ -13,13 +14,13 @@ to be replaced from the admin panel.
 | --- | --- |
 | Framework | Next.js 16 (App Router) + TypeScript (strict) |
 | Styling | Tailwind CSS 4 + shadcn/ui primitives, warm token system (#EFEDE8 / #141414 / terracotta) |
-| Auth | Supabase Authentication via `@supabase/ssr` (cookie sessions) — email+password, Google, reset |
-| Database | Supabase Postgres through Prisma (pooled `DATABASE_URL` + `DIRECT_URL` for migrations) |
-| Storage | Supabase Storage (`products`, `enquiries` buckets; admin-validated uploads) |
+| Auth | Appwrite Account API — 100% server-side SSR sessions (httpOnly cookie), email+password, Google, reset |
+| Database | Appwrite TablesDB (21 tables) via `node-appwrite`; schema created by `scripts/appwrite-setup.ts` |
+| Storage | Appwrite Storage — one `files` bucket with file-level security (product images public, enquiry attachments private) |
 | Payments | Razorpay (UPI/cards/netbanking) + Cash on Delivery with rules |
 | Validation | Zod on every input, client + server; React Hook Form on the storefront |
 | Email | Resend (optional, behind env flag) via a single `notifyOrder()` |
-| Tests | Vitest (69 unit tests: pricing, coupons, stock, transitions, signatures, validation) |
+| Tests | Vitest (80 unit tests: pricing, coupons, stock, transitions, signatures, validation, Appwrite guards) |
 | Hosting | Vercel free tier |
 
 Package manager: **bun**.
@@ -28,26 +29,18 @@ Package manager: **bun**.
 
 ## 1. One-time setup (15 minutes)
 
-### 1.1 Supabase project
+### 1.1 Appwrite project
 
-1. Create a project at [supabase.com](https://supabase.com) (free tier works).
-2. **Settings → API**: copy the Project URL, anon public key and service_role
-   key.
-3. **Settings → Database → Connection string**: copy BOTH
-   - *Transaction pooler* (port 6543) → `DATABASE_URL` (add `?pgbouncer=true&connection_limit=1&sslmode=require`)
-   - *Session/ direct* (port 5432) → `DIRECT_URL`
-4. **Authentication → Providers**: enable Email (turn **Confirm email** on)
-   and Google (paste your Google OAuth client id/secret; add
-   `https://YOUR-DOMAIN/auth/callback` as the redirect URL).
-5. **Authentication → URL configuration**: set Site URL to your domain and add
-   `https://YOUR-DOMAIN/auth/callback` to redirect URLs.
-6. **SQL Editor**: paste and run [`supabase/rls.sql`](supabase/rls.sql) — it
-   enables Row Level Security on every table (deny-by-default for the anon
-   key) and creates the two storage buckets.
+The store runs on [Appwrite Cloud](https://appwrite.io) (current project:
+Singapore region `sgp.cloud.appwrite.io`).
 
-> Free-tier note: Supabase projects pause after ~1 week of inactivity and the
-> built-in email sender is rate-limited. Before real traffic, configure custom
-> SMTP (Authentication → Emails) and consider the paid tier.
+1. Create a project (or use the existing one). Note the **endpoint** and
+   **project id**.
+2. **Overview → Integrations → API keys**: create a `standard` key with
+   scopes `databases.*`, `users.read`, `storage.*` → `APPWRITE_API_KEY`
+   (server-only secret — never `NEXT_PUBLIC_`).
+3. **Auth → Providers**: enable Email/Password; add Google if wanted.
+4. **Platforms → Web App**: add your domain (and `localhost` for dev).
 
 ### 1.2 Razorpay (online payments)
 
@@ -56,8 +49,7 @@ Package manager: **bun**.
 2. **Settings → API Keys**: generate keys → `RAZORPAY_KEY_ID`,
    `RAZORPAY_KEY_SECRET`, public copy → `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
 3. **Settings → Webhooks**: add `https://YOUR-DOMAIN/api/webhooks/razorpay`,
-   events `payment.captured`, `payment.failed` (also add
-   `payment.authorized` if you use auth-and-capture), secret →
+   events `payment.captured`, `payment.failed`, secret →
    `RAZORPAY_WEBHOOK_SECRET`.
 
 ### 1.3 Local install
@@ -65,50 +57,45 @@ Package manager: **bun**.
 ```bash
 git clone https://github.com/uutkarssh/Sutarya-rugs && cd Sutarya-rugs
 bun install
-cp .env.example .env          # then fill in the values
-bun run db:deploy             # apply migrations
-bun run db:seed               # 9 collections + SAMPLE products + pages + settings
-bun run verify:env            # check every variable
-bun run dev                   # http://localhost:3000
+cp .env.example .env.local       # then fill in the values
+bun run appwrite:setup           # database + 21 tables + indexes + bucket (idempotent)
+bun run appwrite:seed            # 9 collections + SAMPLE products + pages + settings
+bun run verify:env               # check every variable
+bun run dev                      # http://localhost:3000
 ```
 
 ### 1.4 First admin
 
 1. Sign up at `/signup` with the email you chose for `ADMIN_EMAIL`
-   (and verify the email).
 2. Run `bun run create-admin` — promotes that profile to ADMIN.
 3. Sign in at `/login` and open `/admin`.
 
-Roles can only be changed through this script or directly in the database —
-never by the app.
+Roles can only be changed through this script or directly in the Appwrite
+console — never by the app.
 
 ---
 
 ## 2. Deploy to Vercel
 
-The build is **database-independent**: `next build` succeeds even before any
+The build is **backend-independent**: `next build` succeeds even before any
 environment variable is set (ISR pages fall back to empty states and a
-"Setup mode" notice; see `src/lib/db.ts` → `withDb`). The store goes fully
-live only after the env vars below are configured. Full step-by-step guide
-with screenshots-level detail: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+"Setup mode" notice; see `src/lib/appwrite/config.ts` → `withData`). The
+store goes fully live only after the env vars below are configured. Full
+step-by-step guide: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
 
 1. Push this repository to GitHub (it already is).
 2. [vercel.com](https://vercel.com) → **Add New Project** → import
-   `uutkarssh/Sutarya-rugs`. Framework preset: Next.js. Build command and
-   install command stay default (`bun run build` = `prisma generate && next build`).
-3. **Environment Variables** — add every variable from `.env.example`
-   (Production + Preview), with production URLs:
+   `uutkarssh/Sutarya-rugs`. Framework preset: Next.js; default commands
+   (`bun install`, `bun run build`).
+3. **Environment Variables** — add (Production + Preview):
    - `NEXT_PUBLIC_SITE_URL=https://your-domain`
-   - Google OAuth redirect URLs in Supabase must be updated to the Vercel
-     domain, and `https://your-domain/api/webhooks/razorpay` in Razorpay.
-4. Deploy. Redeploy after setting the variables so `NEXT_PUBLIC_*` values
-   are inlined.
-5. Run `bun run db:deploy && bun run db:seed` once against production if you
-   want the sample catalogue to start with (otherwise create products in
-   admin from scratch).
-
-`NEXT_PUBLIC_*` variables are inlined at build time — set them **before** the
-first deploy (changing them later requires a redeploy).
+   - `APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1`
+   - `APPWRITE_PROJECT_ID=…`, `APPWRITE_API_KEY=…`
+   - plus the Razorpay variables when ready.
+4. Deploy. Redeploy after setting variables so `NEXT_PUBLIC_*` values are
+   inlined.
+5. Run `bun run appwrite:setup && bun run appwrite:seed` once if you want
+   the sample catalogue (otherwise create products in admin).
 
 ---
 
@@ -144,61 +131,72 @@ them whenever you like (deactivate them, or edit each into a real product).
   UI hiding is never the security boundary.
 - **Prices are never trusted from the browser.** Checkout re-fetches variant
   prices from the database, computes totals server-side, and decrements stock
-  with a conditional atomic update inside the order transaction — two buyers
-  of the last unit cannot both succeed (verified by a real concurrency test).
-- **Razorpay**: server-created orders; Checkout success is verified by
+  with Appwrite atomic operators inside optimistic transactions — two buyers
+  of the last unit cannot both succeed (**verified live** by
+  `scripts/concurrency-e2e.ts`: exactly one parallel checkout wins).
+- **Razorpay**: server-created orders; Checkout success verified by
   HMAC-SHA256 signature server-side; the webhook is verified against the raw
-  body with the webhook secret and is idempotent; a closed browser tab never
-  loses a paid order.
-- **RLS on every table** with deny-by-default policies; the service-role key
-  lives only in `server-only` modules (plus an ESLint guard blocking client
-  imports).
+  body and is idempotent; a closed browser tab never loses a paid order.
+- **All data access is server-side.** The browser never receives the
+  Appwrite API key or endpoint credentials; the API key lives only in
+  server-only modules (guarded by `server-only` + an ESLint rule).
 - **Zod `.strict()` on every server action/route** — unknown fields rejected.
-- **Rate limiting** (DB-backed fixed window, works on serverless): checkout
-  10/min/IP, track-order + contact/enquiry 5/min/IP, uploads 5/min/IP.
-  Login/signup/reset are rate-limited by Supabase Auth itself.
-- **Uploads**: JPEG/PNG/WebP only, 5 MB max, randomised filenames, dedicated
-  buckets, admin-only write for product images.
-- **Markdown** renders through react-markdown with raw HTML disabled — no
-  `dangerouslySetInnerHTML` in any markdown path.
-- **Security headers**: CSP (Razorpay + Supabase allowed), `X-Frame-Options:
+- **Rate limiting** (DB-backed fixed window on Appwrite, atomic increments):
+  checkout 10/min/IP, track-order + contact/enquiry 5/min/IP, login/signup
+  5/min/IP, password reset 3/min/IP, uploads 5/min/IP.
+- **Uploads**: JPEG/PNG/WebP only, 5 MB max, randomised file ids; product
+  images per-file public, enquiry attachments private (streamed only to
+  signed-in admins via `/api/files/enquiries/[fileId]`).
+- **Markdown** renders through react-markdown with raw HTML disabled.
+- **Security headers**: CSP (Razorpay + Appwrite hosts), `X-Frame-Options:
   DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
 - **Order numbers are not secrets**: order pages require the checkout cookie
   or account ownership; public tracking needs the number **plus** the email
   or phone on file.
 - Secrets are never committed; `.env*` is gitignored; the client bundle was
-  scanned for the service-role key (absent).
+  scanned for the API key (absent).
 
 Full verification evidence per phase: [`docs/PHASE-0.md`](docs/PHASE-0.md) →
-[`docs/PHASE-8.md`](docs/PHASE-8.md).
+[`docs/PHASE-9.md`](docs/PHASE-9.md).
 
 ## 5. Useful commands
 
 ```bash
-bun run dev          # develop
-bun run build        # production build
-bun run start        # run the production build
-bun run typecheck    # tsc --noEmit
-bun run lint         # eslint (zero-warning policy)
-bun run test         # 69 unit tests
-bun run db:deploy    # apply migrations
-bun run db:seed      # seed sample catalogue + pages + settings
-bun run create-admin # promote ADMIN_EMAIL to admin after signup
-bun run verify:env   # PASS/WARN/FAIL for every env variable
+bun run dev              # develop
+bun run build            # production build (works with zero env vars)
+bun run start            # run the production build
+bun run typecheck        # tsc --noEmit
+bun run lint             # eslint (zero-warning policy)
+bun run test             # 80 unit tests
+bun run appwrite:setup   # create/repair the Appwrite schema (idempotent)
+bun run appwrite:seed    # seed sample catalogue + pages + settings
+bun run create-admin     # promote ADMIN_EMAIL to admin after signup
+bun run verify:env       # PASS/WARN/FAIL for every env variable
+```
+
+Verification helpers (run with the Appwrite env vars set, dev server on
+port 3000 for the E2E ones):
+
+```bash
+npx tsx scripts/verify-seed.ts          # row counts + spot checks
+npx tsx scripts/checkout-e2e.ts <sku> <qty>   # live COD checkout + stock check
+npx tsx scripts/concurrency-e2e.ts <sku>      # two buyers, one last unit
+npx tsx scripts/e2e-cleanup.ts          # remove artifacts left by the above
 ```
 
 ## 6. Known limitations (honest list)
 
-1. Live Supabase flows (signup/login/Google/reset emails, admin click-through)
-   and real Razorpay payments were implemented per the official patterns and
-   every signature/idempotency path was unit- or live-tested, but the final
-   live test-mode pass requires the owner's Supabase + Razorpay accounts.
-2. Catalogue filtering runs in memory over active products — perfect for
-   hundreds of products; a catalogue of tens of thousands should push facets
-   into SQL.
-3. COD is offered to all valid Indian pincodes at launch (manual fulfilment);
-   a serviceability list can be plugged into `isCodEligible`.
-4. Lighthouse was measured on a shared build sandbox: mobile scores
-   a11y 100 / seo 100 / best-practices 96 / performance 79–91 across runs
-   (TBT 0 ms, CLS 0; variance is CPU contention). Re-run on the Vercel
-   deployment for the official numbers.
+1. Live Razorpay test-mode payments and Google OAuth need the owner's
+   accounts (signature/idempotency logic is unit-tested and the flows are
+   implemented per Appwrite/Razorpay official patterns — see PHASE-9 §2 for
+   exactly what was and was not run live).
+2. Catalogue filtering and admin order/customer filters run in memory over
+   active rows — perfect for hundreds of products/orders; a catalogue of
+   tens of thousands should push facets into indexed queries.
+3. COD is offered to all valid Indian pincodes at launch (manual
+   fulfilment); a serviceability list can be plugged into `isCodEligible`.
+4. Appwrite free tier allows one database and one bucket — the app is built
+   for exactly that (single `files` bucket with file-level security).
+5. Appwrite session secrets are only returned in an API-key context, so all
+   session creation runs on the server with the admin client (the official
+   SSR pattern) — the browser only ever holds our httpOnly cookie.

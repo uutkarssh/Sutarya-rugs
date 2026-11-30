@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { getOrderByNumber } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
@@ -26,15 +26,9 @@ export default async function OrderConfirmationPage({ params }: { params: Params
   const { orderNumber } = await params;
   if (!/^SR-\d{4}-\d{6}$/.test(orderNumber)) notFound();
 
-  const order = await db.order.findUnique({
-    where: { orderNumber },
-    include: {
-      items: true,
-      payments: { orderBy: { createdAt: "desc" }, take: 1 },
-      events: { orderBy: { createdAt: "asc" } },
-    },
-  });
-  if (!order) notFound();
+  const withRelations = await getOrderByNumber(orderNumber);
+  if (!withRelations) notFound();
+  const { order, items } = withRelations;
 
   // Access check: cookie (this browser placed the order) or ownership.
   const cookieStore = await cookies();
@@ -56,9 +50,7 @@ export default async function OrderConfirmationPage({ params }: { params: Params
     );
   }
 
-  const address = order.shippingAddress as {
-    name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string; country: string;
-  };
+  const address = order.shippingAddress;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:py-12">
@@ -114,7 +106,7 @@ export default async function OrderConfirmationPage({ params }: { params: Params
         <CardHeader><CardTitle>Items</CardTitle></CardHeader>
         <CardContent>
           <ul className="space-y-3 text-sm">
-            {order.items.map((item) => (
+            {items.map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3">
                 <span className="min-w-0">
                   <span className="font-medium">{item.productName}</span>

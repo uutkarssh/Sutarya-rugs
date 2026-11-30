@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { db } from "@/lib/db";
+import { getOrdersForProfile } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
 import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
@@ -14,11 +14,7 @@ export default async function AccountOrdersPage() {
   const user = await getSessionUser();
   if (!user) return null;
 
-  const orders = await db.order.findMany({
-    where: { profileId: user.id },
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { items: true } } },
-  });
+  const orders = await getOrdersForProfile(user.id);
 
   if (orders.length === 0) {
     return (
@@ -31,7 +27,7 @@ export default async function AccountOrdersPage() {
 
   return (
     <ul className="space-y-4">
-      {orders.map((order) => (
+      {orders.map(({ order, items }) => (
         <li key={order.id}>
           <Link href={`/account/orders/${order.id}`} className="block rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
             <Card className="transition-colors hover:border-ink/25">
@@ -39,8 +35,8 @@ export default async function AccountOrdersPage() {
                 <div>
                   <p className="font-display font-semibold">{order.orderNumber}</p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(order.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} ·{" "}
-                    {order._count.items} item(s) · {order.paymentMethod === "COD" ? "COD" : "Online"}
+                    {order.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })} ·{" "}
+                    {items.length} item(s) · {order.paymentMethod === "COD" ? "COD" : "Online"}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

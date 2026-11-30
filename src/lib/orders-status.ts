@@ -63,3 +63,22 @@ export const TRACKING_TIMELINE: OrderStatus[] = [
 export function shouldRestoreStock(from: OrderStatus): boolean {
   return from === "PENDING_PAYMENT" || from === "CONFIRMED" || from === "PROCESSING";
 }
+
+/**
+ * Stock decrement verification (Appwrite port, spec Section K.1).
+ *
+ * Appwrite's atomic Operator.decrement(qty, min=0) applies the decrement
+ * only when the result stays >= 0 — otherwise it silently leaves the value
+ * unchanged. The checkout stages the decrement in a transaction (any
+ * concurrent write makes the commit fail with 409), reads the base value
+ * before committing, and re-reads after commit. This classifier then says
+ * deterministically what happened:
+ *   - "APPLIED"  : after === base - qty  → the buyer owns the stock change
+ *   - "SKIPPED"  : after === base       → raced on stock; nothing changed
+ *   - "ANOMALY"  : anything else        → treat as a conflict (reject)
+ */
+export function stockChangeOutcome(base: number, after: number, quantity: number): "APPLIED" | "SKIPPED" | "ANOMALY" {
+  if (after === base - quantity) return "APPLIED";
+  if (after === base) return "SKIPPED";
+  return "ANOMALY";
+}

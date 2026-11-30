@@ -1,82 +1,91 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isBuildPhase, isDbConfigured, withDb } from "@/lib/db";
+import { isBuildPhase, isDbConfigured, withData } from "@/lib/appwrite/client";
 
 /**
- * withDb is the deployment-safety net (see docs/DEPLOYMENT.md):
- * it lets `next build` succeed without a database while never masking
- * real runtime failures.
+ * withData is the deployment-safety net (see docs/DEPLOYMENT.md):
+ * it lets `next build` succeed without Appwrite credentials while never
+ * masking real runtime failures.
  */
 
-const ORIGINAL_DB_URL = process.env.DATABASE_URL;
+const ORIGINAL_ENDPOINT = process.env.APPWRITE_ENDPOINT;
+const ORIGINAL_PROJECT = process.env.APPWRITE_PROJECT_ID;
+const ORIGINAL_KEY = process.env.APPWRITE_API_KEY;
 const ORIGINAL_PHASE = process.env.NEXT_PHASE;
 
-function setEnv(url: string | undefined, phase: string | undefined) {
-  process.env.DATABASE_URL = url;
-  process.env.NEXT_PHASE = phase;
+function setEnv(endpoint: string | undefined, phase: string | undefined) {
+  if (endpoint === undefined) {
+    delete process.env.APPWRITE_ENDPOINT;
+    delete process.env.APPWRITE_PROJECT_ID;
+    delete process.env.APPWRITE_API_KEY;
+  } else {
+    process.env.APPWRITE_ENDPOINT = endpoint;
+    process.env.APPWRITE_PROJECT_ID = "6b0db006003103d13e8e";
+    process.env.APPWRITE_API_KEY = "standard_test_key";
+  }
+  if (phase === undefined) {
+    delete process.env.NEXT_PHASE;
+  } else {
+    process.env.NEXT_PHASE = phase;
+  }
 }
 
 afterEach(() => {
-  setEnv(ORIGINAL_DB_URL, ORIGINAL_PHASE);
+  if (ORIGINAL_ENDPOINT === undefined) {
+    delete process.env.APPWRITE_ENDPOINT;
+    delete process.env.APPWRITE_PROJECT_ID;
+    delete process.env.APPWRITE_API_KEY;
+  } else {
+    process.env.APPWRITE_ENDPOINT = ORIGINAL_ENDPOINT;
+    process.env.APPWRITE_PROJECT_ID = ORIGINAL_PROJECT;
+    process.env.APPWRITE_API_KEY = ORIGINAL_KEY;
+  }
+  if (ORIGINAL_PHASE === undefined) {
+    delete process.env.NEXT_PHASE;
+  } else {
+    process.env.NEXT_PHASE = ORIGINAL_PHASE;
+  }
   vi.restoreAllMocks();
 });
 
 describe("isDbConfigured", () => {
-  it("accepts postgres URLs", () => {
-    setEnv("postgresql://postgres:pw@host:5432/db", undefined);
+  it("accepts a full Appwrite config", () => {
+    setEnv("https://sgp.cloud.appwrite.io/v1", undefined);
     expect(isDbConfigured()).toBe(true);
   });
 
-  it("rejects missing, empty and non-postgres values", () => {
+  it("rejects missing values", () => {
     setEnv(undefined, undefined);
-    expect(isDbConfigured()).toBe(false);
-    setEnv("", undefined);
-    expect(isDbConfigured()).toBe(false);
-    setEnv("file:./dev.db", undefined);
     expect(isDbConfigured()).toBe(false);
   });
 });
 
-describe("isBuildPhase", () => {
-  it("is true only during next build page-data collection", () => {
-    setEnv(undefined, "phase-production-build");
+describe("withData", () => {
+  it("serves the fallback when Appwrite is not configured (setup mode)", async () => {
+    setEnv(undefined, undefined);
+    const spy = vi.fn();
+    await expect(withData("label", ["fallback"], spy)).resolves.toEqual(["fallback"]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("runs the query when configured", async () => {
+    setEnv("https://sgp.cloud.appwrite.io/v1", undefined);
+    await expect(withData("label", 7, async () => 42)).resolves.toBe(42);
+  });
+
+  it("masks failures ONLY during the build phase", async () => {
+    setEnv("https://sgp.cloud.appwrite.io/v1", "phase-production-build");
+    await expect(withData("label", "fallback", async () => { throw new Error("boom"); })).resolves.toBe("fallback");
+
+    setEnv("https://sgp.cloud.appwrite.io/v1", undefined);
+    process.env.NEXT_PHASE = "phase-production-server";
+    await expect(withData("label", "fallback", async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+  });
+
+  it("isBuildPhase reflects NEXT_PHASE", () => {
+    process.env.NEXT_PHASE = "phase-production-build";
     expect(isBuildPhase()).toBe(true);
-    setEnv(undefined, undefined);
+    process.env.NEXT_PHASE = undefined;
     expect(isBuildPhase()).toBe(false);
-    setEnv(undefined, "phase-production-server");
-    expect(isBuildPhase()).toBe(false);
-  });
-});
-
-describe("withDb", () => {
-  it("serves the fallback and never runs the query when DATABASE_URL is missing", async () => {
-    setEnv(undefined, undefined);
-    const query = vi.fn(async () => ["real"]);
-    const result = await withDb("test.missing", [] as string[], query);
-    expect(result).toEqual([]);
-    expect(query).not.toHaveBeenCalled();
-  });
-
-  it("returns the query result when the database is configured", async () => {
-    setEnv("postgresql://postgres:pw@host:5432/db", undefined);
-    const result = await withDb("test.ok", [] as string[], async () => ["real"]);
-    expect(result).toEqual(["real"]);
-  });
-
-  it("re-throws runtime failures (never masks real errors)", async () => {
-    setEnv("postgresql://postgres:pw@host:5432/db", undefined);
-    await expect(
-      withDb("test.runtimeError", [] as string[], async () => {
-        throw new Error("connection refused");
-      }),
-    ).rejects.toThrow("connection refused");
-  });
-
-  it("serves the fallback when the query fails during the build phase", async () => {
-    setEnv("postgresql://postgres:pw@host:5432/db", "phase-production-build");
-    const result = await withDb("test.buildError", ["fallback"], async () => {
-      throw new Error("Environment variable not found: DATABASE_URL");
-    });
-    expect(result).toEqual(["fallback"]);
   });
 });

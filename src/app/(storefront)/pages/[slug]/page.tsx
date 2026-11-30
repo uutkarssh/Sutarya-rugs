@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Query } from "node-appwrite";
 
-import { db, withDb } from "@/lib/db";
+import { findRow, T } from "@/lib/appwrite/tables";
+import { mapSitePage } from "@/lib/appwrite/models";
+import { withData } from "@/lib/appwrite/client";
 import { SafeMarkdown } from "@/components/storefront/safe-markdown";
 
 export const revalidate = 300;
@@ -9,9 +12,10 @@ export const revalidate = 300;
 type Params = Promise<{ slug: string }>;
 
 async function getPage(slug: string) {
-  return withDb("pages.bySlug", null, () =>
-    db.sitePage.findFirst({ where: { slug, published: true } }),
-  );
+  return withData("pages.bySlug", null, async () => {
+    const row = await findRow(T.sitePages, [Query.equal("slug", slug), Query.equal("published", true)]);
+    return row ? mapSitePage(row) : null;
+  });
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {

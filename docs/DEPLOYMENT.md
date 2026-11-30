@@ -1,10 +1,14 @@
-# Sutarya Rugs — Deployment Guide (Vercel + Supabase + Razorpay)
+# Sutarya Rugs — Deployment Guide (Vercel + Appwrite + Razorpay)
 
 This guide takes the repository from a GitHub push to a working production
 store, and explains exactly what works at each stage. It exists because the
 first deployment attempt failed: the build used to require a live database
 during `next build` (Vercel builds run before environment variables may be
 configured). That is fixed — see "Why the first deploy failed" at the bottom.
+
+> **Backend change (Phase 9):** Supabase was replaced by
+> [Appwrite Cloud](https://appwrite.io) across the whole stack — auth,
+> database and storage. See `docs/PHASE-9.md` for the full migration report.
 
 ---
 
@@ -14,7 +18,7 @@ configured). That is fixed — see "Why the first deploy failed" at the bottom.
 | --- | --- | --- |
 | GitHub | yes | Source code (this repo) |
 | Vercel | yes (Hobby) | Hosting, CI, previews |
-| Supabase | yes (2 projects max) | Auth, Postgres database, image storage |
+| Appwrite Cloud | yes (1 project, 1 database, 1 bucket) | Auth, TablesDB, file storage |
 | Razorpay | yes | Online payments (test + live keys) |
 | Resend | optional | Order confirmation emails (skipped if unset) |
 
@@ -26,7 +30,7 @@ configured). That is fixed — see "Why the first deploy failed" at the bottom.
 2. Framework preset: **Next.js** (auto-detected). Leave install/build/output
    commands at their defaults:
    - Install: `bun install` (detected from `bun.lock`)
-   - Build: `bun run build` → runs `prisma generate && next build`
+   - Build: `bun run build` → runs `next build`
    - Output: `.next` (default)
 3. Do **not** add any environment variables yet — click **Deploy**.
 
@@ -35,149 +39,102 @@ The build succeeds with zero configuration. The site comes up in
 
 - The storefront renders with the header, footer, hero and static content.
 - A yellow **"Setup mode"** banner explains that the catalogue is empty
-  because the database is not connected.
+  because the Appwrite backend is not connected.
 - Product/collection/blog pages show honest empty states.
 - Cart/checkout APIs answer `503` with a clear JSON message.
 - `/admin/*` answers 404 (the 3-layer admin guard treats anonymous visitors
   as 404 — by design).
 
 This mode exists so that a deployment never crashes: every feature that
-needs the database degrades visibly and honestly, and lights up as soon as
+needs the backend degrades visibly and honestly, and lights up as soon as
 the environment variables below are set.
 
-## 2. Create the Supabase project
+## 2. Create the Appwrite project
 
-1. supabase.com → **New project** (choose a region close to Indian buyers,
-   e.g. Mumbai `ap-south-1` or Singapore `ap-southeast-1`).
-2. Note from **Project Settings → API**:
-   - Project URL → `NEXT_PUBLIC_SUPABASE_URL`
-   - `anon` public key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY` (server-only secret)
-3. From **Project Settings → Database → Connection string**:
-   - **Transaction pooler** (port 6543) → `DATABASE_URL`
-     (keep `?pgbouncer=true&connection_limit=1&sslmode=require`)
-   - **Direct** (port 5432) → `DIRECT_URL` (used only by migrations/seed)
-4. **Authentication → Providers**: keep Email enabled; add Google if wanted
-   (client ID/secret from Google Cloud Console).
-5. Apply the schema and seed data (from your machine, with `DIRECT_URL`
-   pointing at Supabase):
-   ```bash
-   bun install
-   bun run db:deploy        # applies prisma/migrations to Supabase
-   bun run db:seed          # optional: sample catalogue (clearly SAMPLE-marked)
-   ```
-6. Enable Row Level Security notes: the migration already enables RLS with
-   "no public write" policies on every table; the app writes through the
-   server (Prisma, service role / direct connection), never from the browser.
-7. Storage: create a **public** bucket named `products` for admin image
-   uploads (admin panel → upload route writes there).
+The store already targets an Appwrite Cloud project (Singapore region).
+If you are starting from scratch:
 
-## 3. Create the admin account
+1. appwrite.io → **Create project** (any region; `sgp.cloud.appwrite.io`
+   in the current setup). Note the **endpoint** and **project id**.
+2. **Overview → Integrations → API keys → Create API key**:
+   - Type: `standard`
+   - Scopes: `databases.*` (tables read/write), `users.read`, `storage.*`
+   - This becomes `APPWRITE_API_KEY` — a server-only secret.
+3. **Auth → Providers**: enable **Email/Password**; add **Google** if
+   wanted (paste your Google OAuth client id/secret).
+4. **Platforms → Add platform → Web App**: add your production domain
+   (e.g. `sutaryarugs.in`) and `localhost` for development.
 
-1. On the deployed site, sign up normally at `/signup` with the owner email.
-2. Locally run the promoter script (uses `DIRECT_URL`):
-   ```bash
-   ADMIN_EMAIL=owner@example.com bun run create-admin
-   ```
-3. Sign in at `/login` → open `/admin`.
+Then set the four environment variables (Vercel → Settings → Environment
+Variables, Production + Preview):
 
-## 4. Razorpay
+```
+APPWRITE_ENDPOINT=https://sgp.cloud.appwrite.io/v1
+APPWRITE_PROJECT_ID=<32-char project id>
+APPWRITE_API_KEY=<standard_… key>
+NEXT_PUBLIC_SITE_URL=https://your-domain
+```
 
-1. dashboard.razorpay.com → **Settings → API Keys** → generate test keys:
-   - Key ID → `RAZORPAY_KEY_ID` **and** `NEXT_PUBLIC_RAZORPAY_KEY_ID`
-   - Key secret → `RAZORPAY_KEY_SECRET`
-2. **Settings → Webhooks** → add webhook:
-   - URL: `https://your-domain/api/webhooks/razorpay`
-   - Events: `payment.captured`, `payment.failed`
-   - Secret → `RAZORPAY_WEBHOOK_SECRET`
-3. Payments are never marked paid until the Razorpay **signature is
-   verified** server-side (checkout verify route + webhook, whichever lands
-   first; both are idempotent).
+> These are server-only values — none of them is prefixed with
+> `NEXT_PUBLIC_`, because every Appwrite call in this app runs on the
+> server. The browser only ever talks to your Next.js app.
 
-## 5. Set the environment variables on Vercel
+## 3. Create the database + sample catalogue (one command each)
 
-Project → **Settings → Environment Variables** — add for **Production** and
-**Preview** (from `.env.example`):
+Run from a machine with the env vars set (or use `bun run` scripts):
 
-| Variable | Where it comes from |
-| --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | Your final domain, e.g. `https://sutaryarugs.in` |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Settings → API |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Settings → API |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API (secret) |
-| `DATABASE_URL` | Supabase transaction pooler URL (runtime queries) |
-| `DIRECT_URL` | Supabase direct URL (migrations/seed only — not required on Vercel) |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Razorpay dashboard |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Same Key ID (public, used by checkout) |
-| `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook settings |
-| `ADMIN_EMAIL` | Owner email used with `create-admin` |
-| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | Optional — order emails; skipped if unset |
-| `NEXT_PUBLIC_WHATSAPP_NUMBER` | Fallback WhatsApp number (admin setting overrides) |
+```bash
+bun install
+bun run appwrite:setup   # creates database "sutarya", 21 tables, indexes, storage bucket (idempotent)
+bun run appwrite:seed    # 9 collections, 27 SAMPLE products, 12 pages, settings
+bun run verify:env       # PASS/WARN/FAIL for every variable
+```
 
-Then **Deployments → … → Redeploy** so `NEXT_PUBLIC_*` values are inlined
-into the client bundle (they are baked at build time).
+Both scripts are **idempotent** — safe to re-run. `appwrite:setup` also
+enables file-level security on the single `files` bucket (the Appwrite free
+plan allows one bucket: product images get per-file public read, enquiry
+attachments stay private and stream through the admin-only
+`/api/files/enquiries/[fileId]` route).
 
-## 6. Custom domain
+Redeploy on Vercel after setting the variables so `NEXT_PUBLIC_*` values
+are inlined.
 
-Vercel → Settings → Domains → add `sutaryarugs.in` (or any domain) and
-follow the DNS instructions. Afterwards:
+## 4. Razorpay (online payments)
 
-- update `NEXT_PUBLIC_SITE_URL` to the final domain and redeploy;
-- add the domain to Supabase → Auth → URL Configuration (redirect URLs);
-- update the Razorpay webhook URL if you deployed with a temporary domain.
+1. razorpay.com → **Settings → API Keys** → generate test keys:
+   `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, public copy →
+   `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
+2. **Settings → Webhooks** → add
+   `https://YOUR-DOMAIN/api/webhooks/razorpay`, events
+   `payment.captured`, `payment.failed`; secret →
+   `RAZORPAY_WEBHOOK_SECRET`.
 
-## 7. Post-deploy checklist
+Without Razorpay keys the store still works — checkout falls back to
+Cash on Delivery only.
 
-- [ ] Storefront shows the seeded catalogue (or your own products)
-- [ ] Signup → login → account area works (Supabase Auth)
-- [ ] `/admin` reachable for the owner, **404 for everyone else**
-- [ ] Add-to-cart → cart totals (server-computed) → checkout works
-- [ ] Razorpay test payment reaches `PAID` and stock decrements
-- [ ] COD order path works and respects the COD maximum
-- [ ] Order confirmation email arrives (if Resend configured)
-- [ ] `https://your-domain/sitemap.xml` and `/robots.txt` respond
+## 5. First admin
+
+1. Sign up at `/signup` with the email you chose for `ADMIN_EMAIL`.
+2. Run `bun run create-admin` — promotes that profile to ADMIN.
+3. Sign in at `/login` and open `/admin`.
+
+Roles can only be changed through this script or directly in the Appwrite
+console — never by the app.
+
+## 6. Optional: order emails (Resend)
+
+Set `RESEND_API_KEY` + `RESEND_FROM_EMAIL` and order confirmations are
+emailed; leave them unset and emails are skipped (logged only).
 
 ---
 
-## Why the first deploy failed (and the fix)
+## Why the first deploy failed
 
-**Symptom (Vercel build log):**
-
-```
-error: Environment variable not found: DATABASE_URL.
-  --> schema.prisma:15
-Error: Failed to collect page data for /products/[slug]
-```
-
-**Cause:** `next build` prerenders ISR pages (home, collections, blog,
-product pages via `generateStaticParams`, sitemap). Each of those queried
-the database at build time. On Vercel — where the build runs before the
-owner has configured `DATABASE_URL` — Prisma threw during page-data
-collection and the build failed.
-
-**Fix (already in this repo):**
-
-1. `src/lib/db.ts` now exposes `withDb(label, fallback, query)`:
-   - no `DATABASE_URL` → the read path serves its fallback (setup mode)
-     instead of crashing;
-   - a failure **during build** (database unreachable) → fallback, so a
-     deployment is never blocked;
-   - a failure **at runtime** → the error is re-thrown (real errors are
-     never masked).
-2. Every build-time query (catalogue, collections, product detail, search,
-   blog, content pages, sitemap, settings, product reviews) goes through
-   `withDb`.
-3. The Prisma client is constructed lazily, so importing the db module can
-   never crash at import time.
-4. `bun run build` now runs `prisma generate && next build` so the Prisma
-   client is always generated even if the platform skips postinstall
-   scripts.
-5. `src/lib/site.ts` falls back to the Vercel-provided domain when
-   `NEXT_PUBLIC_SITE_URL` is unset, keeping canonical URLs and the sitemap
-   correct on preview deployments.
-
-**Security unchanged:** prices are still computed exclusively server-side,
-admin routes keep the 3-layer guard (middleware 404 → layout check →
-per-action check), and Razorpay signatures are still verified before
-anything is marked paid. Setup mode only affects read paths and never fakes
-data — empty means empty, with a visible explanation.
+The original build ran `prisma generate && next build` while Prisma's page
+data collection tried to connect to a Postgres database that did not exist
+yet. The fix was the **database-independent build**: every data read that
+can happen at build time goes through the `withData()` guard
+(`src/lib/appwrite/config.ts`), which serves fallbacks when the backend is
+not configured and re-throws real errors at runtime. `next build` now
+succeeds with **zero** environment variables — verified again after the
+Appwrite migration (see `docs/PHASE-9.md`, Section O).

@@ -56,17 +56,20 @@ export default async function ProductPage({ params }: { params: Params }) {
     getSessionUser(),
   ]);
   if (!product || product.variants.length === 0) notFound();
-  const wishlistedIds = await getWishlistState([product.id]);
-  const wishlisted = wishlistedIds.includes(product.id);
 
   // Reviews: approved reviews always shown; submission open to verified
   // buyers (delivered order containing this product, no existing review).
-  const reviews = await getApprovedReviews(product.id);
-  const { alreadyReviewed, canReview } = await getReviewEligibility(sessionUser, product.id);
-
-  const related = (await listCatalogProducts(product.collection.slug))
-    .filter((p) => p.slug !== product.slug)
-    .slice(0, 4);
+  // All four lookups depend only on `product`/`sessionUser` — run them in
+  // parallel so the page needs one database round-trip depth, not four.
+  const [wishlistedIds, reviews, reviewEligibility, relatedProducts] = await Promise.all([
+    getWishlistState([product.id]),
+    getApprovedReviews(product.id),
+    getReviewEligibility(sessionUser, product.id),
+    listCatalogProducts(product.collection.slug),
+  ]);
+  const wishlisted = wishlistedIds.includes(product.id);
+  const { alreadyReviewed, canReview } = reviewEligibility;
+  const related = relatedProducts.filter((p) => p.slug !== product.slug).slice(0, 4);
 
   const whatsappNumber = settings.store.whatsappNumber ?? process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? null;
   const whatsappHref =

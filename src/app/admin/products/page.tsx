@@ -30,8 +30,10 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const page = Math.max(1, Number(one("page")) || 1);
   const pageSize = 20;
 
-  const settings = await getStoreSettings();
-  const [collectionRows, productRows, variantRows, imageRows] = await Promise.all([
+  // Settings and every list query are independent — fetch them all in one
+  // parallel batch so the page needs a single database round-trip depth.
+  const [settings, collectionRows, productRows, variantRows, imageRows] = await Promise.all([
+    getStoreSettings(),
     listRows(T.collections, [Query.orderAsc("sortOrder")]),
     listRows(T.products, [Query.orderDesc("$updatedAt")]),
     listRows(T.productVariants, []),

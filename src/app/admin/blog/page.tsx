@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { db } from "@/lib/db";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+export const metadata: Metadata = { title: "Blog" };
+
+export default async function AdminBlogPage() {
+  const posts = await db.blogPost.findMany({ orderBy: { updatedAt: "desc" } });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">Blog</h1>
+          <p className="text-sm text-muted-foreground">{posts.length} posts</p>
+        </div>
+        <Button asChild>
+          <Link href="/admin/blog/new">New post</Link>
+        </Button>
+      </div>
+
+      <div className="rounded-card border border-border/60 bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Title</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Published</TableHead>
+              <TableHead>Updated</TableHead>
+              <TableHead className="text-right" aria-label="Row actions" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {posts.length === 0 && (
+              <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">No posts yet.</TableCell></TableRow>
+            )}
+            {posts.map((post) => (
+              <TableRow key={post.id}>
+                <TableCell>
+                  <Link href={`/admin/blog/${post.id}`} className="font-medium underline-offset-4 hover:underline">{post.title}</Link>
+                  <span className="block text-xs text-muted-foreground">/{post.slug}</span>
+                </TableCell>
+                <TableCell>{post.published ? <Badge variant="success">Published</Badge> : <Badge variant="secondary">Draft</Badge>}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("en-IN") : "—"}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{new Date(post.updatedAt).toLocaleDateString("en-IN")}</TableCell>
+                <TableCell className="text-right">
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/blog/${post.slug}`} target="_blank" rel="noopener noreferrer">View</Link>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}

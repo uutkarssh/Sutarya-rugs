@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 
 import { ProductCard } from "@/components/storefront/product-card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,12 +19,12 @@ async function Grid({ products }: { products: CatalogProduct[] }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Try removing a filter or two — or browse the full collection.
         </p>
-        <a
+        <Link
           href="/collections"
           className="mt-4 inline-block text-sm font-medium text-terracotta underline-offset-4 hover:underline"
         >
           Browse all collections
-        </a>
+        </Link>
       </div>
     );
   }

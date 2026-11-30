@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { db } from "@/lib/db";
+import { ContentEditor } from "@/components/admin/content-editor";
+import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "Edit post" };
+
+type Params = Promise<{ id: string }>;
+
+export default async function EditBlogPostPage({ params }: { params: Params }) {
+  const { id } = await params;
+  const post = await db.blogPost.findUnique({ where: { id } });
+  if (!post) notFound();
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold">{post.title}</h1>
+        <Button asChild variant="outline">
+          <Link href="/admin/blog">Back to blog</Link>
+        </Button>
+      </div>
+      <ContentEditor
+        kind="blog"
+        id={post.id}
+        initial={{
+          title: post.title,
+          slug: post.slug,
+          excerpt: post.excerpt ?? "",
+          body: post.body,
+          coverImage: post.coverImage ?? "",
+          published: post.published,
+          seoTitle: post.seoTitle ?? "",
+          seoDescription: post.seoDescription ?? "",
+        }}
+      />
+    </div>
+  );
+}

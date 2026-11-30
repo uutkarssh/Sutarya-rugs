@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { db } from "@/lib/db";
+import { ContentEditor } from "@/components/admin/content-editor";
+import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = { title: "Edit page" };
+
+type Params = Promise<{ id: string }>;
+
+export default async function EditSitePagePage({ params }: { params: Params }) {
+  const { id } = await params;
+  const page = await db.sitePage.findUnique({ where: { id } });
+  if (!page) notFound();
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold">{page.title}</h1>
+        <Button asChild variant="outline">
+          <Link href="/admin/pages">Back to pages</Link>
+        </Button>
+      </div>
+      <ContentEditor
+        kind="page"
+        id={page.id}
+        initial={{
+          title: page.title,
+          slug: page.slug,
+          excerpt: "",
+          body: page.body,
+          coverImage: "",
+          published: page.published,
+          seoTitle: page.seoTitle ?? "",
+          seoDescription: page.seoDescription ?? "",
+        }}
+      />
+    </div>
+  );
+}

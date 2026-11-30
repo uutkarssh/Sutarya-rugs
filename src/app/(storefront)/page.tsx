@@ -1,0 +1,182 @@
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight, Leaf, RefreshCcw, ShieldCheck, Truck } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { CollectionTile } from "@/components/storefront/collection-tile";
+import { ProductCard } from "@/components/storefront/product-card";
+import { SectionHeading } from "@/components/storefront/section-heading";
+import { COLLECTION_SEEDS } from "@/lib/constants";
+import { sampleCatalog } from "@/lib/catalog-view";
+
+/**
+ * Home (spec Section I): hero, nine collection tiles, featured + new arrivals,
+ * "Made in Bhadohi" craftsmanship section, trust strip, custom-order CTA and
+ * latest posts (posts render once the blog is seeded — Phase 7).
+ * Phase 1: static preview over clearly-marked SAMPLE data.
+ */
+export default function HomePage() {
+  const all = sampleCatalog();
+  const featured = all.filter((p) => p.badge === "Bestseller" || p.badge === "Handwoven").slice(0, 4);
+  const newArrivals = all.slice(-4);
+
+  return (
+    <>
+      {/* Hero */}
+      <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:pt-14">
+        <div className="grid items-center gap-8 lg:grid-cols-2">
+          <div className="space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">
+              Bhadohi · Uttar Pradesh
+            </p>
+            <h1 className="font-display text-hero font-medium leading-[1.05] tracking-tight">
+              Rugs woven by hand, the slow way.
+            </h1>
+            <p className="max-w-md text-base leading-relaxed text-muted-foreground">
+              Hand-knotted rugs, kilims and jute weaves from weaver families of the Bhadohi
+              carpet belt — made to live on your floor for decades.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild size="lg">
+                <Link href="/collections">
+                  Shop the collections <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              </Button>
+              <Button asChild size="lg" variant="outline">
+                <Link href="/custom-order">Request a custom rug</Link>
+              </Button>
+            </div>
+          </div>
+          <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card border border-border/60">
+            <Image
+              src="/samples/hero.png"
+              alt="Sample hero image — handwoven rug texture (sample data)"
+              fill
+              priority
+              sizes="(max-width: 1023px) 100vw, 50vw"
+              className="object-cover"
+            />
+            <Badge variant="terracotta" className="absolute top-4 left-4">Sample preview</Badge>
+          </div>
+        </div>
+      </section>
+
+      {/* Collections */}
+      <section aria-label="Shop by collection" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
+        <SectionHeading
+          title="Shop by collection"
+          description="Nine curated collections — rugs of every weave, and handicrafts from the same artisan network."
+        />
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {COLLECTION_SEEDS.slice(0, 5).map((c, i) => (
+            <CollectionTile key={c.slug} collection={c} priority={i < 2} />
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {COLLECTION_SEEDS.slice(5).map((c) => (
+            <CollectionTile key={c.slug} collection={c} />
+          ))}
+          <Link
+            href="/collections"
+            className="flex aspect-square flex-col items-center justify-center gap-2 rounded-card border border-dashed border-sand-deep text-sm font-medium text-muted-foreground transition-colors hover:border-terracotta hover:text-terracotta outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            View all collections
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      {/* Featured */}
+      <section aria-label="Featured pieces" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
+        <div className="flex items-end justify-between gap-4">
+          <SectionHeading title="Featured pieces" description="Hand-picked by our weavers this season." />
+          <Link href="/collections" className="hidden shrink-0 text-sm font-medium underline-offset-4 hover:underline sm:block">
+            View all
+          </Link>
+        </div>
+        <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+          {featured.map((p, i) => (
+            <ProductCard key={p.slug} product={p} priority={i < 2} />
+          ))}
+        </div>
+      </section>
+
+      {/* Craftsmanship */}
+      <section aria-label="Our craftsmanship" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:mt-24">
+        <div className="grid items-center gap-8 rounded-card border border-border/60 bg-card p-6 sm:p-10 lg:grid-cols-2">
+          <div className="space-y-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-terracotta">Made in Bhadohi</p>
+            <h2 className="font-display text-title font-medium tracking-tight">
+              A weaving town, five generations deep.
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Bhadohi has woven carpets for over a century. Our rugs are knotted and woven on
+              looms in weaver homes around the town — never in a factory line. A single
+              hand-knotted 8 × 10 ft rug can take a family of weavers four to six weeks.
+            </p>
+            <Button asChild variant="outline">
+              <Link href="/pages/craftsmanship">Read our craftsmanship story</Link>
+            </Button>
+          </div>
+          <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card">
+            <Image
+              src="/samples/collection-handwoven-wool-rugs.png"
+              alt="Sample image — handwoven wool rug detail (sample data)"
+              fill
+              sizes="(max-width: 1023px) 100vw, 50vw"
+              className="object-cover"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* New arrivals */}
+      <section aria-label="New arrivals" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
+        <SectionHeading title="New arrivals" description="Fresh off the loom, added this month." />
+        <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+          {newArrivals.map((p) => (
+            <ProductCard key={p.slug} product={p} />
+          ))}
+        </div>
+      </section>
+
+      {/* Trust strip */}
+      <section aria-label="Why shop with us" className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:mt-24">
+        <div className="grid gap-4 rounded-card border border-border/60 bg-card p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
+          {[
+            { icon: Leaf, title: "Handwoven", text: "Every rug is woven by hand — no power looms." },
+            { icon: Truck, title: "Free shipping", text: "On all orders above ₹4,999, across India." },
+            { icon: RefreshCcw, title: "Easy returns", text: "7-day returns on undamaged rugs." },
+            { icon: ShieldCheck, title: "Secure payment", text: "UPI, cards and netbanking via Razorpay." },
+          ].map((item) => (
+            <div key={item.title} className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-terracotta-soft text-terracotta">
+                <item.icon className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold">{item.title}</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{item.text}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Custom order CTA */}
+      <section className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:mt-24">
+        <div className="flex flex-col items-center gap-5 rounded-card bg-primary px-6 py-12 text-center text-primary-foreground sm:py-16">
+          <h2 className="max-w-xl font-display text-title font-medium tracking-tight sm:text-display">
+            Dreaming of a size or colour we don&rsquo;t stock?
+          </h2>
+          <p className="max-w-lg text-sm leading-relaxed text-primary-foreground/80 sm:text-base">
+            Send us your room, your size and your colours — our weavers will make it to order.
+          </p>
+          <Button asChild size="lg" variant="outline" className="border-primary-foreground/30 bg-transparent text-primary-foreground hover:bg-primary-foreground/10">
+            <Link href="/custom-order">Start a custom order</Link>
+          </Button>
+        </div>
+      </section>
+    </>
+  );
+}

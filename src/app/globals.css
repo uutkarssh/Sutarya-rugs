@@ -1,0 +1,138 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ============================================================
+   SUTARYA RUGS — design tokens (spec Section E)
+   Warm off-white background, white cards, near-black ink,
+   terracotta accent. Minimal, calm, generous white space.
+   ============================================================ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Brand tokens */
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-terracotta: var(--terracotta);
+  --color-terracotta-foreground: var(--terracotta-foreground);
+  --color-terracotta-soft: var(--terracotta-soft);
+  --color-sand: var(--sand);
+  --color-sand-deep: var(--sand-deep);
+
+  /* Fonts (wired in src/app/layout.tsx via next/font) */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Radii: controls 12px, cards 20px (spec: 16–20px card radius) */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: var(--radius-card);
+  --radius-card: var(--radius-card);
+
+  /* Fluid type scale */
+  --text-hero: clamp(2.5rem, 6vw, 4.5rem);
+  --text-display: clamp(2rem, 4vw, 3rem);
+  --text-title: clamp(1.5rem, 2.5vw, 2rem);
+}
+
+:root {
+  --radius: 0.75rem;      /* 12px — buttons, inputs, pills */
+  --radius-card: 1.25rem; /* 20px — cards, tiles, sheets */
+
+  /* Palette — warm, earthy, craft */
+  --background: #efede8;        /* warm off-white page */
+  --foreground: #141414;        /* near-black ink */
+  --card: #ffffff;
+  --card-foreground: #141414;
+  --popover: #ffffff;
+  --popover-foreground: #141414;
+  --primary: #141414;           /* primary buttons / active pills */
+  --primary-foreground: #faf9f6;
+  --secondary: #e7e4dd;         /* warm gray chips */
+  --secondary-foreground: #141414;
+  --muted: #e7e4dd;
+  --muted-foreground: #6d6a63;  /* AA contrast on background & card */
+  --accent: #141414;
+  --accent-foreground: #faf9f6;
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --border: #dcd9d1;
+  --input: #dcd9d1;
+  --ring: #c4562d;              /* terracotta focus ring */
+
+  /* Brand */
+  --ink: #141414;
+  --ink-soft: #55524b;
+  --terracotta: #c4562d;        /* single accent, used sparingly */
+  --terracotta-foreground: #ffffff;
+  --terracotta-soft: #f6e8e1;   /* badge / sale tag tint */
+  --sand: #e3ded4;              /* image panel tint */
+  --sand-deep: #cfc8ba;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display;
+  }
+  ::selection {
+    @apply bg-terracotta text-terracotta-foreground;
+  }
+}
+
+@layer utilities {
+  /* Product image panel tint (spec: image on a soft tinted panel) */
+  .image-panel {
+    @apply bg-sand;
+  }
+  /* Subtle hover lift for cards (max 2px, spec Section E — Motion) */
+  .card-lift {
+    transition:
+      transform 200ms ease,
+      box-shadow 200ms ease;
+  }
+  .card-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -12px rgb(20 20 20 / 0.18);
+  }
+}
+
+/* Respect prefers-reduced-motion: disable all transitions/animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

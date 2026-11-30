@@ -1,16 +1,20 @@
 import type { MetadataRoute } from "next";
 
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 import { siteUrl } from "@/lib/site";
 
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [products, collections, pages, posts] = await Promise.all([
-    db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true, updatedAt: true } }),
-    db.collection.findMany({ where: { isActive: true }, select: { slug: true, updatedAt: true } }),
-    db.sitePage.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } }),
-    db.blogPost.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } }),
+    withDb("sitemap.products", [] as { slug: string; updatedAt: Date }[], () =>
+      db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true, updatedAt: true } })),
+    withDb("sitemap.collections", [] as { slug: string; updatedAt: Date }[], () =>
+      db.collection.findMany({ where: { isActive: true }, select: { slug: true, updatedAt: true } })),
+    withDb("sitemap.pages", [] as { slug: string; updatedAt: Date }[], () =>
+      db.sitePage.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } })),
+    withDb("sitemap.posts", [] as { slug: string; updatedAt: Date }[], () =>
+      db.blogPost.findMany({ where: { published: true }, select: { slug: true, updatedAt: true } })),
   ]);
 
   const staticRoutes: MetadataRoute.Sitemap = [

@@ -15,7 +15,7 @@ import { getWishlistState } from "@/actions/storefront/wishlist";
 import { getSessionUser } from "@/lib/auth/session";
 import { getProductBySlug, listCatalogProducts } from "@/lib/catalog-data";
 import { getStoreSettings } from "@/lib/settings";
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
 
@@ -61,11 +61,13 @@ export default async function ProductPage({ params }: { params: Params }) {
 
   // Reviews: approved reviews always shown; submission open to verified
   // buyers (delivered order containing this product, no existing review).
-  const reviews = await db.review.findMany({
-    where: { productId: product.id, status: "APPROVED" },
-    orderBy: { createdAt: "desc" },
-    include: { profile: { select: { name: true } } },
-  });
+  const reviews = await withDb("product.reviews", [], () =>
+    db.review.findMany({
+      where: { productId: product.id, status: "APPROVED" },
+      orderBy: { createdAt: "desc" },
+      include: { profile: { select: { name: true } } },
+    }),
+  );
   let canReview = false;
   let alreadyReviewed = false;
   if (sessionUser) {

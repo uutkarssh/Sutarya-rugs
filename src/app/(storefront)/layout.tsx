@@ -2,6 +2,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { WhatsAppFloat } from "@/components/layout/whatsapp-float";
+import { SetupBanner } from "@/components/layout/setup-banner";
 import { CartSync } from "@/components/providers/cart-sync";
 import { getStoreSettings } from "@/lib/settings";
 
@@ -19,6 +20,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
       <SiteHeader
         announcementText={settings.announcement.enabled ? settings.announcement.text : ""}
       />
+      <SetupBanner />
       <main className="flex-1 pb-24 lg:pb-0">{children}</main>
       <SiteFooter />
       <MobileBottomNav />

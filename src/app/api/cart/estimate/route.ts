@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { db } from "@/lib/db";
+import { db, isDbConfigured } from "@/lib/db";
 import { cartEstimateSchema } from "@/lib/validation/checkout";
 import { shippingFeePaise, cartWeightKg } from "@/lib/pricing/shipping";
 import { computeTotals } from "@/lib/pricing/totals";
@@ -14,6 +14,15 @@ import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
  * it only displays what this returns (spec Section I cart + Section K.1).
  */
 export async function POST(request: NextRequest) {
+  // Setup mode: clear 503 instead of a Prisma crash when no database is
+  // connected (fresh deploy before env vars are set).
+  if (!isDbConfigured()) {
+    return NextResponse.json(
+      { error: "Cart totals are unavailable — the store database is not connected." },
+      { status: 503 },
+    );
+  }
+
   if (!(await rateLimit("checkout", clientIpFromHeaders(request.headers)))) {
     return NextResponse.json({ error: "Too many requests. Please wait a moment." }, { status: 429 });
   }

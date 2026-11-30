@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 
 export const revalidate = 300;
 
@@ -13,11 +13,13 @@ export const metadata: Metadata = {
 };
 
 export default async function BlogIndexPage() {
-  const posts = await db.blogPost.findMany({
-    where: { published: true },
-    orderBy: { publishedAt: "desc" },
-    select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
-  });
+  const posts = await withDb("blog.index", [], () =>
+    db.blogPost.findMany({
+      where: { published: true },
+      orderBy: { publishedAt: "desc" },
+      select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
+    }),
+  );
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:py-16">

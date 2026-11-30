@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 import type { CatalogProduct } from "@/lib/catalog-view";
 import { WEAVE_TYPE_LABELS } from "@/lib/constants";
 
@@ -80,29 +80,34 @@ export type CollectionView = {
 };
 
 export const getCollections = cache(async (): Promise<CollectionView[]> => {
-  return db.collection.findMany({
-    where: { isActive: true },
-    orderBy: { sortOrder: "asc" },
-    select: { id: true, name: true, slug: true, group: true, description: true, imageUrl: true, sortOrder: true },
-  });
+  return withDb("catalog.collections", [], () =>
+    db.collection.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, name: true, slug: true, group: true, description: true, imageUrl: true, sortOrder: true },
+    }),
+  );
 });
 
 export const getCollectionBySlug = cache(async (slug: string): Promise<CollectionView | null> => {
-  const row = await db.collection.findFirst({ where: { slug, isActive: true } });
-  return row ?? null;
+  return withDb("catalog.collectionBySlug", null, () =>
+    db.collection.findFirst({ where: { slug, isActive: true } }),
+  );
 });
 
 /** Active products (with variants/images) mapped to the catalog view shape. */
 export const listCatalogProducts = cache(async (collectionSlug?: string): Promise<CatalogProduct[]> => {
-  const rows = await db.product.findMany({
-    where: {
-      isActive: true,
-      archivedAt: null,
-      ...(collectionSlug ? { collection: { slug: collectionSlug } } : {}),
-    },
-    orderBy: { createdAt: "asc" },
-    select: CATALOG_SELECT,
-  });
+  const rows = await withDb("catalog.products", [], () =>
+    db.product.findMany({
+      where: {
+        isActive: true,
+        archivedAt: null,
+        ...(collectionSlug ? { collection: { slug: collectionSlug } } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: CATALOG_SELECT,
+    }),
+  );
   return rows.map(mapToCatalog);
 });
 
@@ -139,34 +144,36 @@ export type ProductDetail = {
 };
 
 export const getProductBySlug = cache(async (slug: string): Promise<ProductDetail | null> => {
-  const p = await db.product.findFirst({
-    where: { slug, isActive: true, archivedAt: null },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      shortDescription: true,
-      description: true,
-      material: true,
-      weaveType: true,
-      origin: true,
-      colors: true,
-      tags: true,
-      careInstructions: true,
-      weightGrams: true,
-      isFeatured: true,
-      isNew: true,
-      seoTitle: true,
-      seoDescription: true,
-      collection: { select: { name: true, slug: true } },
-      images: { orderBy: { sortOrder: "asc" }, select: { url: true, alt: true } },
-      variants: {
-        where: { isActive: true },
-        orderBy: { pricePaise: "asc" },
-        select: { id: true, sku: true, label: true, widthCm: true, lengthCm: true, pricePaise: true, compareAtPaise: true, stock: true },
+  const p = await withDb("catalog.productBySlug", null, () =>
+    db.product.findFirst({
+      where: { slug, isActive: true, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        shortDescription: true,
+        description: true,
+        material: true,
+        weaveType: true,
+        origin: true,
+        colors: true,
+        tags: true,
+        careInstructions: true,
+        weightGrams: true,
+        isFeatured: true,
+        isNew: true,
+        seoTitle: true,
+        seoDescription: true,
+        collection: { select: { name: true, slug: true } },
+        images: { orderBy: { sortOrder: "asc" }, select: { url: true, alt: true } },
+        variants: {
+          where: { isActive: true },
+          orderBy: { pricePaise: "asc" },
+          select: { id: true, sku: true, label: true, widthCm: true, lengthCm: true, pricePaise: true, compareAtPaise: true, stock: true },
+        },
       },
-    },
-  });
+    }),
+  );
   if (!p) return null;
   return { ...p, weaveLabel: WEAVE_LABELS[p.weaveType] };
 });
@@ -177,15 +184,17 @@ export const searchCatalog = cache(async (query: string): Promise<CatalogProduct
   if (q.length < 2) return [];
   const tokens = q.split(/\s+/);
 
-  const rows = await db.product.findMany({
-    where: { isActive: true, archivedAt: null },
-    orderBy: { createdAt: "asc" },
-    select: {
-      ...CATALOG_SELECT,
-      tags: true,
-      collection: { select: { slug: true, name: true } },
-    },
-  });
+  const rows = await withDb("catalog.search", [], () =>
+    db.product.findMany({
+      where: { isActive: true, archivedAt: null },
+      orderBy: { createdAt: "asc" },
+      select: {
+        ...CATALOG_SELECT,
+        tags: true,
+        collection: { select: { slug: true, name: true } },
+      },
+    }),
+  );
 
   return rows
     .filter((p) => {
@@ -206,15 +215,19 @@ export const searchCatalog = cache(async (query: string): Promise<CatalogProduct
 });
 
 export const getLatestBlogPosts = cache(async (take = 3) => {
-  return db.blogPost.findMany({
-    where: { published: true },
-    orderBy: { publishedAt: "desc" },
-    take,
-    select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
-  });
+  return withDb("catalog.latestBlogPosts", [], () =>
+    db.blogPost.findMany({
+      where: { published: true },
+      orderBy: { publishedAt: "desc" },
+      take,
+      select: { title: true, slug: true, excerpt: true, coverImage: true, publishedAt: true },
+    }),
+  );
 });
 
 export const getAllProductSlugs = cache(async (): Promise<string[]> => {
-  const rows = await db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true } });
+  const rows = await withDb("catalog.productSlugs", [] as { slug: string }[], () =>
+    db.product.findMany({ where: { isActive: true, archivedAt: null }, select: { slug: true } }),
+  );
   return rows.map((r) => r.slug);
 });

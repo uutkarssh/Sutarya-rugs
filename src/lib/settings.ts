@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 import { DEFAULT_SETTINGS } from "@/lib/constants";
 
 /** Typed view of the SiteSetting rows the storefront and admin share. */
@@ -59,7 +59,9 @@ function mergeSettings(rows: { key: string; value: unknown }[]): StoreSettings {
  * what the admin writes (spec Section J). Cached per request.
  */
 export const getStoreSettings = cache(async (): Promise<StoreSettings> => {
-  const rows = await db.siteSetting.findMany();
+  const rows = await withDb("settings.store", [] as { key: string; value: unknown }[], () =>
+    db.siteSetting.findMany(),
+  );
   if (rows.length === 0) return FALLBACK_SETTINGS;
   return mergeSettings(rows);
 });

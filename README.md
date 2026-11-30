@@ -86,17 +86,23 @@ never by the app.
 
 ## 2. Deploy to Vercel
 
+The build is **database-independent**: `next build` succeeds even before any
+environment variable is set (ISR pages fall back to empty states and a
+"Setup mode" notice; see `src/lib/db.ts` → `withDb`). The store goes fully
+live only after the env vars below are configured. Full step-by-step guide
+with screenshots-level detail: **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
 1. Push this repository to GitHub (it already is).
 2. [vercel.com](https://vercel.com) → **Add New Project** → import
    `uutkarssh/Sutarya-rugs`. Framework preset: Next.js. Build command and
-   install command stay default.
+   install command stay default (`bun run build` = `prisma generate && next build`).
 3. **Environment Variables** — add every variable from `.env.example`
    (Production + Preview), with production URLs:
    - `NEXT_PUBLIC_SITE_URL=https://your-domain`
    - Google OAuth redirect URLs in Supabase must be updated to the Vercel
      domain, and `https://your-domain/api/webhooks/razorpay` in Razorpay.
-4. Deploy. Vercel runs `next build` (which needs `DATABASE_URL`, so keep it
-   set).
+4. Deploy. Redeploy after setting the variables so `NEXT_PUBLIC_*` values
+   are inlined.
 5. Run `bun run db:deploy && bun run db:seed` once against production if you
    want the sample catalogue to start with (otherwise create products in
    admin from scratch).

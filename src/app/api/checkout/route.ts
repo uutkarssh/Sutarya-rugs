@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { db } from "@/lib/db";
+import { db, isDbConfigured } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { normalizeIndianMobile, isValidIndianPincode } from "@/lib/validation/auth";
 import { checkoutSchema } from "@/lib/validation/checkout";
@@ -32,6 +32,15 @@ import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 const MAX_ORDER_NUMBER_RETRIES = 5;
 
 export async function POST(request: NextRequest) {
+  // Setup mode: clear 503 instead of a Prisma crash when no database is
+  // connected (fresh deploy before env vars are set).
+  if (!isDbConfigured()) {
+    return NextResponse.json(
+      { error: "Checkout is unavailable — the store database is not connected." },
+      { status: 503 },
+    );
+  }
+
   // Rate limit per IP (spec Section L).
   if (!(await rateLimit("checkout", clientIpFromHeaders(request.headers)))) {
     return NextResponse.json({ error: "Too many checkout attempts. Please wait a minute and try again." }, { status: 429 });

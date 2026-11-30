@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { db } from "@/lib/db";
+import { db, withDb } from "@/lib/db";
 import { SafeMarkdown } from "@/components/storefront/safe-markdown";
 
 export const revalidate = 300;
@@ -9,7 +9,9 @@ export const revalidate = 300;
 type Params = Promise<{ slug: string }>;
 
 async function getPage(slug: string) {
-  return db.sitePage.findFirst({ where: { slug, published: true } });
+  return withDb("pages.bySlug", null, () =>
+    db.sitePage.findFirst({ where: { slug, published: true } }),
+  );
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {

@@ -1,0 +1,482 @@
+// Sutarya Rugs — Prisma schema (spec Section G)
+//
+// Conventions:
+//   - cuid() ids everywhere except Profile (id = Supabase auth user id).
+//   - createdAt / updatedAt on every table.
+//   - ALL money is stored as integer PAISE (₹1 = 100). Never floats.
+//   - Sensible indexes on slugs, status, foreign keys and createdAt.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection at runtime
+  directUrl = env("DIRECT_URL") // direct connection for migrations/seed
+}
+
+// ===== Enums =====
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum CollectionGroup {
+  RUGS
+  HANDICRAFTS
+}
+
+enum WeaveType {
+  HAND_KNOTTED
+  HANDWOVEN
+  HAND_TUFTED
+  FLATWEAVE
+  OTHER
+}
+
+enum PaymentMethod {
+  RAZORPAY
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURN_REQUESTED
+  RETURNED
+}
+
+enum PaymentRecordStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum CouponType {
+  PERCENT
+  FLAT
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EnquiryType {
+  CUSTOM_ORDER
+  WHOLESALE
+  CONTACT
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  CLOSED
+}
+
+// ===== Accounts =====
+
+// Mirror of the Supabase auth user. Created idempotently on first login.
+// role is changed ONLY by the owner (DB console or scripts/create-admin.ts).
+model Profile {
+  id        String    @id // Supabase auth.users.id
+  email     String    @unique
+  name      String?
+  phone     String?
+  role      Role      @default(CUSTOMER)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  addresses     Address[]
+  orders        Order[]
+  carts         Cart[]
+  wishlistItems WishlistItem[]
+  reviews       Review[]
+  auditLogs     AuditLog[]
+}
+
+model Address {
+  id         String   @id @default(cuid())
+  profileId  String
+  profile    Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name       String
+  phone      String
+  line1      String
+  line2      String?
+  city       String
+  state      String
+  pincode    String
+  country    String   @default("India")
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([profileId])
+}
+
+// ===== Catalogue =====
+
+model Collection {
+  id          String          @id @default(cuid())
+  name        String
+  slug        String          @unique
+  group       CollectionGroup
+  description String?
+  imageUrl    String?
+  sortOrder   Int             @default(0)
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  products Product[]
+
+  @@index([group])
+  @@index([sortOrder])
+}
+
+model Product {
+  id               String    @id @default(cuid())
+  name             String
+  slug             String    @unique
+  collectionId     String
+  collection       Collection @relation(fields: [collectionId], references: [id])
+  shortDescription String?
+  description      String? // markdown
+  material         String?
+  weaveType        WeaveType @default(OTHER)
+  origin           String?
+  colors           String[]
+  tags             String[]
+  careInstructions String?
+  weightGrams      Int       @default(0)
+  isActive         Boolean   @default(true)
+  isFeatured       Boolean   @default(false)
+  isNew            Boolean   @default(false)
+  seoTitle         String?
+  seoDescription   String?
+  archivedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  variants      ProductVariant[]
+  images        ProductImage[]
+  reviews       Review[]
+  wishlistItems WishlistItem[]
+
+  @@index([collectionId])
+  @@index([isActive])
+  @@index([createdAt])
+}
+
+// Every product has at least one variant; simple handicrafts get one
+// default variant with label "One size".
+model ProductVariant {
+  id             String  @id @default(cuid())
+  productId      String
+  product        Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku            String  @unique
+  label          String
+  widthCm        Int     @default(0)
+  lengthCm       Int     @default(0)
+  pricePaise     Int
+  compareAtPaise Int?
+  stock          Int     @default(0)
+  isActive       Boolean @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  cartItems CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@index([sku])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  alt       String  @default("")
+  sortOrder Int     @default(0)
+  isPrimary Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId, sortOrder])
+}
+
+// ===== Cart & wishlist =====
+
+// One active cart per profile; guests use localStorage until login, then
+// the guest cart is merged into this server cart.
+model Cart {
+  id        String   @id @default(cuid())
+  profileId String   @unique
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items CartItem[]
+}
+
+model CartItem {
+  id        String         @id @default(cuid())
+  cartId    String
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([cartId, variantId])
+  @@index([cartId])
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([profileId, productId])
+  @@index([profileId])
+}
+
+// ===== Orders =====
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique // e.g. SR-2026-000123
+  profileId       String? // null for guest checkout
+  profile         Profile?      @relation(fields: [profileId], references: [id])
+  email           String
+  phone           String
+  shippingAddress Json // address snapshot at purchase time
+  subtotalPaise   Int
+  shippingPaise   Int
+  discountPaise   Int           @default(0)
+  totalPaise      Int
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(PENDING)
+  status          OrderStatus   @default(PENDING_PAYMENT)
+  couponCode      String?
+  trackingNumber  String?
+  courierName     String?
+  notes           String? // internal admin notes
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items   OrderItem[]
+  payments Payment[]
+  events  OrderEvent[]
+
+  @@index([profileId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([createdAt])
+  @@index([email])
+}
+
+// Snapshot of what was purchased — survives product edits and archival.
+model OrderItem {
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId      String?
+  variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productName    String
+  variantLabel   String
+  imageUrl       String?
+  unitPricePaise Int
+  quantity       Int
+  createdAt      DateTime        @default(now())
+
+  @@index([orderId])
+}
+
+// Razorpay payment records. razorpayPaymentId unique => webhook/verify
+// endpoints can detect duplicate processing (idempotency).
+model Payment {
+  id                String             @id @default(cuid())
+  orderId           String
+  order             Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  razorpayOrderId   String?
+  razorpayPaymentId String?            @unique
+  signature         String?
+  amountPaise       Int
+  status            PaymentRecordStatus @default(CREATED)
+  rawPayload        Json?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([orderId])
+  @@index([razorpayOrderId])
+}
+
+// Status timeline shown to admin and in customer order tracking.
+model OrderEvent {
+  id               String      @id @default(cuid())
+  orderId          String
+  order            Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status           OrderStatus
+  note             String?
+  createdByAdminId String?
+  createdAt        DateTime    @default(now())
+
+  @@index([orderId])
+}
+
+// ===== Reviews =====
+
+// One review per profile per product; only for delivered purchases
+// (enforced in application logic).
+model Review {
+  id        String       @id @default(cuid())
+  productId String
+  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  rating    Int // 1..5
+  title     String?
+  body      String?
+  photos    String[]
+  status    ReviewStatus @default(PENDING)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([profileId, productId])
+  @@index([productId])
+  @@index([status])
+}
+
+// ===== Coupons =====
+
+model Coupon {
+  id              String     @id @default(cuid())
+  code            String     @unique
+  type            CouponType
+  value           Int // PERCENT: 1..100 (percent), FLAT: paise
+  minOrderPaise   Int        @default(0)
+  maxDiscountPaise Int?
+  usageLimit      Int? // total redemptions allowed
+  usedCount       Int        @default(0)
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([isActive])
+}
+
+// ===== Enquiries =====
+
+model Enquiry {
+  id          String        @id @default(cuid())
+  type        EnquiryType
+  name        String
+  email       String
+  phone       String?
+  message     String
+  desiredSize String?
+  attachments String[]
+  status      EnquiryStatus @default(NEW)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ===== Content =====
+
+model BlogPost {
+  id             String    @id @default(cuid())
+  title          String
+  slug           String    @unique
+  excerpt        String?
+  body           String // markdown
+  coverImage     String?
+  published      Boolean   @default(false)
+  seoTitle       String?
+  seoDescription String?
+  publishedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([published])
+  @@index([publishedAt])
+}
+
+model SitePage {
+  id             String   @id @default(cuid())
+  title          String
+  slug           String   @unique
+  body           String // markdown
+  seoTitle       String?
+  seoDescription String?
+  published      Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([published])
+}
+
+// Key-value store for store settings: store info, shipping rules,
+// announcement bar, banners, WhatsApp number, COD limits etc.
+model SiteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ===== Audit & rate limiting =====
+
+// Who changed what (spec Section J — products, orders, settings).
+model AuditLog {
+  id             String   @id @default(cuid())
+  actorProfileId String? // null = system (webhook, script)
+  actor          Profile? @relation(fields: [actorProfileId], references: [id])
+  action         String // e.g. "product.update", "order.status", "settings.update"
+  entityType     String
+  entityId       String
+  diff           Json?
+  createdAt      DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([actorProfileId])
+}
+
+// Fixed-window IP rate limiting that works on serverless (spec Section L).
+model RateLimitBucket {
+  id          String   @id @default(cuid())
+  key         String // e.g. "login:1.2.3.4"
+  windowStart DateTime
+  count       Int      @default(0)
+  expiresAt   DateTime
+
+  @@unique([key, windowStart])
+  @@index([expiresAt])
+}

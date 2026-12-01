@@ -22,7 +22,15 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { absolute: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi" },
     description:
       "Sutarya Rugs is a handwoven rug and handicraft brand based in Bhadohi, Uttar Pradesh, India. Hand-knotted rugs, kilims and jute weaves from weaver families — free shipping across India.",
-    alternates: { canonical: "/" },
+    alternates: {
+      canonical: "/",
+      // hreflang en-IN + x-default (page-level alternates replace the
+      // layout's, so they are restated here).
+      languages: {
+        "en-IN": siteUrl,
+        "x-default": siteUrl,
+      },
+    },
     openGraph: {
       title: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi",
       description: "Handwoven rugs, kilims and handicrafts from weaver families in Bhadohi, Uttar Pradesh.",

@@ -3,7 +3,6 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowRight, Leaf, RefreshCcw, ShieldCheck, Truck } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CollectionTile } from "@/components/storefront/collection-tile";
 import { ProductCard } from "@/components/storefront/product-card";
@@ -84,16 +83,15 @@ export default async function HomePage() {
               </Button>
             </div>
           </div>
-          <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card border border-border/60">
+          <div className="image-panel relative aspect-[16/10] overflow-hidden rounded-card border border-border/60">
             <Image
-              src="/samples/hero.png"
-              alt="Handwoven rug texture — sample image (sample data)"
+              src="/craft/workshop-weavers.jpg"
+              alt="Two weavers at wooden looms in a sunlit Bhadohi weaving workshop"
               fill
               priority
               sizes="(max-width: 1023px) 100vw, 50vw"
               className="object-cover"
             />
-            <Badge variant="terracotta" className="absolute top-4 left-4">Sample preview</Badge>
           </div>
         </div>
       </section>
@@ -162,13 +160,53 @@ export default async function HomePage() {
           </div>
           <div className="image-panel relative aspect-[4/3] overflow-hidden rounded-card">
             <Image
-              src="/samples/collection-handwoven-wool-rugs.png"
-              alt="Handwoven wool rug detail — sample image (sample data)"
+              src="/craft/hands-weaving.jpg"
+              alt="A weaver's hands knotting cream yarn through the warp with a metal hook"
               fill
               sizes="(max-width: 1023px) 100vw, 50vw"
               className="object-cover"
             />
           </div>
+        </div>
+      </section>
+
+      {/* Workshop gallery */}
+      <section aria-label="Inside the workshop" className="mx-auto max-w-7xl px-4 pt-16 sm:px-6 lg:pt-24">
+        <SectionHeading
+          title="Inside the workshop"
+          description="Dye racks, looms and finishing shears — the hands and rooms behind every Sutarya rug."
+        />
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[
+            {
+              src: "/craft/yarn-drying.jpg",
+              alt: "Freshly dyed wool yarn drying on bamboo racks in the workshop yard",
+              caption: "Wool drying on the racks after dyeing",
+            },
+            {
+              src: "/craft/rug-trimming.jpg",
+              alt: "A craftsman trimming a finished handwoven rug with heavy shears",
+              caption: "Every rug is trimmed and checked by hand",
+            },
+            {
+              src: "/craft/showroom-tile.jpg",
+              alt: "Rolled handwoven rugs stacked on wooden shelves in the workshop store",
+              caption: "Finished pieces, rolled and ready to ship",
+            },
+          ].map((tile) => (
+            <figure key={tile.src} className="space-y-2">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-card border border-border/60">
+                <Image
+                  src={tile.src}
+                  alt={tile.alt}
+                  fill
+                  sizes="(max-width: 639px) 100vw, 33vw"
+                  className="object-cover"
+                />
+              </div>
+              <figcaption className="text-xs leading-relaxed text-muted-foreground">{tile.caption}</figcaption>
+            </figure>
+          ))}
         </div>
       </section>
 

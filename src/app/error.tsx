@@ -24,6 +24,13 @@ export default function Error({
         An unexpected error occurred. Please try again — if it keeps happening, contact us and
         we’ll fix it quickly.
       </p>
+      {/* The digest identifies this exact error in the server logs — quote it
+          when reporting so the matching stack trace can be found. */}
+      {error.digest && (
+        <p className="mt-3 text-xs text-muted-foreground/80">
+          Reference: <span className="font-mono">{error.digest}</span>
+        </p>
+      )}
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Button onClick={reset}>Try again</Button>
         <Button asChild variant="outline">

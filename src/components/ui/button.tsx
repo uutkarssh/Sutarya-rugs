@@ -19,10 +19,10 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-11 px-5 py-2 has-[>svg]:px-3",
-        sm: "h-9 gap-1.5 px-3 has-[>svg]:px-2.5",
+        sm: "h-10 gap-1.5 px-3 has-[>svg]:px-2.5",
         lg: "h-12 px-7 text-base has-[>svg]:px-4",
         icon: "size-11",
-        "icon-sm": "size-9",
+        "icon-sm": "size-10",
       },
     },
     defaultVariants: {

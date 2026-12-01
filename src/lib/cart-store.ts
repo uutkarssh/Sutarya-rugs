@@ -22,6 +22,13 @@ export type CartLine = {
 
 const STORAGE_KEY = "sutarya-cart-v1";
 const CART_EVENT = "sutarya-cart-changed";
+/**
+ * Set when a USER action empties the cart (removing the last item / clearing).
+ * It distinguishes "the shopper deliberately emptied their bag" from "a
+ * fresh visit on a new device with an empty local cart" — the former must
+ * also empty the server mirror, the latter should RESTORE from it.
+ */
+const EMPTIED_KEY = "sutarya-cart-emptied-v1";
 
 function isCartLine(value: unknown): value is CartLine {
   if (typeof value !== "object" || value === null) return false;
@@ -58,8 +65,27 @@ function writeCart(lines: CartLine[]): void {
   window.dispatchEvent(new CustomEvent<CartLine[]>(CART_EVENT, { detail: lines }));
 }
 
+/** True when the shopper deliberately emptied the cart on this device. */
+export function cartWasEmptied(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem(EMPTIED_KEY) === "1";
+}
+
+function markEmptied(empty: boolean): void {
+  if (typeof window === "undefined") return;
+  if (empty) window.localStorage.setItem(EMPTIED_KEY, "1");
+  else window.localStorage.removeItem(EMPTIED_KEY);
+}
+
+/** Writes a restored cart WITHOUT touching the emptied marker (server → local restore). */
+export function restoreCart(lines: CartLine[]): void {
+  markEmptied(false);
+  writeCart(lines);
+}
+
 export function addToCart(line: Omit<CartLine, "quantity">, quantity: number): CartLine[] {
   const lines = readCart();
+  markEmptied(false);
   const existing = lines.find((l) => l.variantSku === line.variantSku);
   if (existing) {
     existing.quantity += quantity;
@@ -77,17 +103,20 @@ export function setQuantity(variantSku: string, quantity: number): CartLine[] {
   } else {
     lines = lines.map((l) => (l.variantSku === variantSku ? { ...l, quantity } : l));
   }
+  markEmptied(lines.length === 0);
   writeCart(lines);
   return lines;
 }
 
 export function removeFromCart(variantSku: string): CartLine[] {
   const lines = readCart().filter((l) => l.variantSku !== variantSku);
+  markEmptied(lines.length === 0);
   writeCart(lines);
   return lines;
 }
 
 export function clearCart(): void {
+  markEmptied(true);
   writeCart([]);
 }
 

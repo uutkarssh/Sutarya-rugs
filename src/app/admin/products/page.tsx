@@ -146,15 +146,12 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
         rows={rows}
         page={page}
         totalPages={totalPages}
-        buildPageHref={(p) => {
-          const params = new URLSearchParams();
-          if (q) params.set("q", q);
-          if (collection && collection !== "all") params.set("collection", collection);
-          if (status !== "all") params.set("status", status);
-          if (stock === "low") params.set("stock", "low");
-          if (p > 1) params.set("page", String(p));
-          const qs = params.toString();
-          return qs ? `/admin/products?${qs}` : "/admin/products";
+        basePath="/admin/products"
+        query={{
+          ...(q ? { q } : {}),
+          ...(collection && collection !== "all" ? { collection } : {}),
+          ...(status !== "all" ? { status } : {}),
+          ...(stock === "low" ? { stock: "low" } : {}),
         }}
       />
     </div>

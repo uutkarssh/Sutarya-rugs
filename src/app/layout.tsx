@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/providers";
+import { ZoomGuard } from "@/components/providers/zoom-guard";
 import "./globals.css";
 
 // Body font — Inter (spec Section E).
@@ -41,10 +42,17 @@ export const metadata: Metadata = {
   icons: { icon: "/brand/favicon.svg" },
 };
 
+// Zoom disabled across the entire app (public site AND admin) — an explicit
+// owner decision. maximumScale/userScalable use the Next.js Viewport export
+// (never a hand-written <meta> tag). iOS Safari ignores these flags; the
+// ZoomGuard client component blocks its gesture events, plus desktop
+// Ctrl/Cmd+wheel and Ctrl/Cmd+/-/0. Browser-menu zoom cannot be blocked.
 export const viewport: Viewport = {
   themeColor: "#EFEDE8",
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({
@@ -53,6 +61,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} ${jakarta.variable} antialiased`}>
+        <ZoomGuard />
         {children}
         <Toaster />
       </body>

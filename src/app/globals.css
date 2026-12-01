@@ -127,6 +127,27 @@
   }
 }
 
+/* ============================================================
+   ZOOM CONTROL (owner decision — see src/components/providers/zoom-guard.tsx)
+   Blocks double-tap zoom while keeping scroll, pan and gallery swipes
+   working. Combined with the viewport export (maximumScale=1,
+   userScalable=false) and the ZoomGuard gesture listeners.
+   ============================================================ */
+html,
+body {
+  touch-action: manipulation;
+}
+
+/* Form controls never render below 16px — mobile browsers (notably iOS
+   Safari) auto-zoom into focused inputs with smaller text, and zoom is
+   disabled app-wide. Unlayered on purpose: plain CSS wins over Tailwind's
+   @layer utilities regardless of class specificity. */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
 /* Respect prefers-reduced-motion: disable all transitions/animations */
 @media (prefers-reduced-motion: reduce) {
   *,

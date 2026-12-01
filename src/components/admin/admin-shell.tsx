@@ -40,6 +40,8 @@ const NAV = [
 ];
 
 function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  const router = useRouter();
+
   return (
     <nav aria-label="Admin sections" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
       {NAV.map((item) => {
@@ -48,7 +50,15 @@ function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () 
           <Link
             key={item.href}
             href={item.href}
-            onClick={onNavigate}
+            // Sidebar navigation REPLACES the history entry instead of pushing
+            // a new one — moving between admin sections never piles up history,
+            // so the browser Back button cannot walk back into the public site
+            // one admin page at a time (spec: exits are Logout / View store).
+            onClick={(e) => {
+              e.preventDefault();
+              router.replace(item.href);
+              onNavigate?.();
+            }}
             aria-current={active ? "page" : undefined}
             className={
               "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60 " +
@@ -107,6 +117,46 @@ export function AdminShell({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
 
+  // Latest admin path — used by the popstate guard to keep the admin inside
+  // /admin after a Back press. Updated in an effect (not during render) so
+  // the ref write never races a concurrent render.
+  const adminPathRef = React.useRef(pathname);
+  React.useEffect(() => {
+    if (pathname.startsWith("/admin")) {
+      adminPathRef.current = pathname;
+    }
+  }, [pathname]);
+
+  // Back-button trap: the only exits from /admin are the Sign out button and
+  // the "View store" link. On mount we push one extra history entry (the
+  // guard entry), so a Back press lands on the previous /admin entry of this
+  // same document — a popstate we CAN intercept. When popstate ever reports
+  // a path outside /admin, we replace right back into the last admin page.
+  //
+  // Limits (inherent to the platform, cannot be worked around):
+  //   - If /admin was opened as a fresh page load and the previous history
+  //     entry belongs to a DIFFERENT site/document, Back is a cross-document
+  //     navigation — popstate never fires and the browser leaves. No web app
+  //     can block that without beforeunload prompts (which we deliberately
+  //     don't use).
+  //   - Long-press Back / the browser's history dropdown lets the user jump
+  //     several entries at once, skipping the guard entry.
+  //   - After Sign out, a stale /admin entry may remain in history; pressing
+  //     Back into it just 404s (no session cookie — middleware layer 1).
+  React.useEffect(() => {
+    if ((history.state as { srAdminGuard?: boolean } | null)?.srAdminGuard) return; // already guarded
+    history.pushState({ srAdminGuard: true }, "", window.location.href);
+
+    const onPopState = () => {
+      if (!window.location.pathname.startsWith("/admin")) {
+        const target = adminPathRef.current.startsWith("/admin") ? adminPathRef.current : "/admin";
+        router.replace(target);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [router]);
+
   // Close the mobile drawer on navigation (render-time adjust pattern).
   const [lastPathname, setLastPathname] = React.useState(pathname);
   if (lastPathname !== pathname) {
@@ -122,6 +172,8 @@ export function AdminShell({
       // Appwrite not configured — still leave the admin area locally.
     }
     toast.success("Signed out");
+    // Explicit exit #1: push (not replace) so the admin pages stay behind in
+    // history but are dead without a session (middleware 404s them).
     router.push("/");
     router.refresh();
   }
@@ -187,10 +239,12 @@ export function AdminShell({
           </Button>
           <Breadcrumbs pathname={pathname} />
           <div className="ml-auto flex items-center gap-2">
+            {/* Explicit exit #2: the public storefront, in a new tab (always
+                labelled — visible on phones too, not icon-only). */}
             <Button asChild variant="ghost" size="sm">
               <Link href="/" target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">View store</span>
+                View store
               </Link>
             </Button>
             <div className="hidden text-right sm:block">
@@ -199,7 +253,7 @@ export function AdminShell({
             </div>
             <Button variant="outline" size="sm" onClick={logout}>
               <LogOut className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Sign out</span>
+              Sign out
             </Button>
           </div>
         </header>

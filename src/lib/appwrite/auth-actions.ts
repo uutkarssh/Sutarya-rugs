@@ -194,7 +194,9 @@ export async function requestPasswordResetAction(payload: unknown): Promise<Auth
 
   try {
     const { account } = createAdminClient();
-    await account.createRecovery(parsed.data.email, `${await origin()}/auth/reset`);
+    // The email link lands on /reset-password (the page that reads the
+    // userId+secret query params Appwrite appends to this URL).
+    await account.createRecovery(parsed.data.email, `${await origin()}/reset-password`);
   } catch {
     /* Swallow everything — the response is identical whether or not the
        account exists (no account enumeration). */
@@ -209,7 +211,8 @@ const completeResetSchema = resetPasswordSchema.extend({
 
 /**
  * Complete the password reset from the email link (userId + secret arrive as
- * query params on /auth/reset; the form posts them back with the new password).
+ * query params on /reset-password; the form posts them back with the new
+ * password).
  */
 export async function completePasswordResetAction(payload: unknown): Promise<AuthActionResult> {
   if (!isDbConfigured()) return { ok: false, error: "Authentication is not configured on this deployment.", needsSetup: true };

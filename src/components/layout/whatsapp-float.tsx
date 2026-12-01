@@ -24,7 +24,11 @@ export function WhatsAppFloat({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with us on WhatsApp"
-      className="fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 lg:bottom-6"
+      // Mobile: sits safely ABOVE the bottom navigation (including iOS
+      // safe-area); desktop: classic bottom-right corner. The storefront
+      // footer carries matching bottom padding so this button can never
+      // permanently cover page content (everything can scroll above it).
+      className="fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-40 flex size-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-ring/60 lg:bottom-6"
     >
       <MessageCircle className="size-6" aria-hidden="true" />
     </a>

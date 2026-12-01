@@ -35,19 +35,36 @@ export type AdminProductRow = {
   isFeatured: boolean;
 };
 
-/** Products table with bulk selection, row actions and pagination. */
+/**
+ * Products table with bulk selection, row actions and pagination.
+ *
+ * Server-component safe: only serializable props cross the server→client
+ * boundary. The pagination href is built here from `basePath` + `query`
+ * (never pass a function prop from a server component — React refuses to
+ * serialize functions, which 500s the page).
+ */
 export function AdminProductTable({
   rows,
   page,
   totalPages,
-  buildPageHref,
+  basePath,
+  query,
 }: {
   rows: AdminProductRow[];
   page: number;
   totalPages: number;
-  buildPageHref: (page: number) => string;
+  basePath: string;
+  /** Active filter params (q, collection, status, stock) without `page`. */
+  query: Record<string, string>;
 }) {
   const router = useRouter();
+
+  const buildPageHref = (targetPage: number) => {
+    const params = new URLSearchParams(query);
+    if (targetPage > 1) params.set("page", String(targetPage));
+    const qs = params.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  };
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
@@ -147,7 +164,7 @@ export function AdminProductTable({
                     aria-label={`Select ${row.name}`}
                   />
                 </TableCell>
-                <TableCell>
+                <TableCell className="max-w-56">
                   <div className="flex items-center gap-3">
                     {row.imageUrl && (
                       <Image
@@ -155,17 +172,17 @@ export function AdminProductTable({
                         alt={row.imageAlt}
                         width={40}
                         height={40}
-                        className="size-10 rounded-lg object-cover"
+                        className="size-10 shrink-0 rounded-lg object-cover"
                       />
                     )}
                     <div className="min-w-0">
                       <Link
                         href={`/admin/products/${row.id}`}
-                        className="block max-w-56 truncate font-medium underline-offset-4 hover:underline"
+                        className="block truncate font-medium underline-offset-4 hover:underline"
                       >
                         {row.name}
                       </Link>
-                      <span className="text-xs text-muted-foreground">/{row.slug}</span>
+                      <span className="block truncate text-xs text-muted-foreground">/{row.slug}</span>
                     </div>
                   </div>
                 </TableCell>

@@ -24,8 +24,10 @@ export function SiteFooter() {
   const rugs = COLLECTION_SEEDS.filter((c) => c.group === "RUGS");
   const handicrafts = COLLECTION_SEEDS.filter((c) => c.group === "HANDICRAFTS");
 
+  // Bottom padding keeps the last footer line clear of the floating WhatsApp
+  // button and the mobile bottom navigation, so nothing is permanently hidden.
   return (
-    <footer className="mt-16 border-t border-border bg-card">
+    <footer className="mt-16 border-t border-border bg-card pb-44 lg:pb-20">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-5">
         <div className="lg:col-span-2">
           <p className="font-display text-xl font-semibold tracking-tight">

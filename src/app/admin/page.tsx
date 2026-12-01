@@ -103,17 +103,17 @@ export default async function AdminDashboardPage() {
         <p className="text-sm text-muted-foreground">Orders and revenue in IST. Cancelled orders are excluded.</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (
-          <Link key={stat.label} href={stat.href} className="rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
-            <Card className="h-full transition-colors hover:border-ink/25">
+          <Link key={stat.label} href={stat.href} className="min-w-0 rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Card className="h-full min-w-0 transition-colors hover:border-ink/25">
               <CardContent className="flex items-center gap-4 p-5">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary">
                   <stat.icon className="size-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-xl font-semibold leading-tight">{stat.value}</p>
-                  <p className="text-sm text-muted-foreground">{stat.label}</p>
+                  <p className="truncate text-sm text-muted-foreground">{stat.label}</p>
                   <p className="truncate text-xs text-muted-foreground">{stat.hint}</p>
                 </div>
               </CardContent>
@@ -123,9 +123,9 @@ export default async function AdminDashboardPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Revenue — last 7 days</CardTitle>
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="min-w-0">Revenue — last 7 days</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex h-40 items-end gap-2" role="img" aria-label={`Daily revenue for the last 7 days, maximum ${formatPaise(maxDayRevenue)}`}>
@@ -149,10 +149,10 @@ export default async function AdminDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Top products</CardTitle>
-            <Button asChild variant="ghost" size="sm">
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="min-w-0">Top products</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="shrink-0">
               <Link href="/admin/products">All products <ArrowRight className="size-4" aria-hidden="true" /></Link>
             </Button>
           </CardHeader>
@@ -162,9 +162,9 @@ export default async function AdminDashboardPage() {
             ) : (
               <ul className="space-y-2.5 text-sm">
                 {topProducts.map((product) => (
-                  <li key={product.productName} className="flex items-center justify-between gap-3">
+                  <li key={product.productName} className="flex min-w-0 items-center justify-between gap-3">
                     <span className="min-w-0 truncate">{product.productName}</span>
-                    <Badge variant="secondary">{product.quantity} sold</Badge>
+                    <Badge variant="secondary" className="shrink-0">{product.quantity} sold</Badge>
                   </li>
                 ))}
               </ul>
@@ -174,10 +174,10 @@ export default async function AdminDashboardPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Recent orders</CardTitle>
-            <Button asChild variant="ghost" size="sm">
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="min-w-0">Recent orders</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="shrink-0">
               <Link href="/admin/orders">All orders <ArrowRight className="size-4" aria-hidden="true" /></Link>
             </Button>
           </CardHeader>
@@ -211,10 +211,10 @@ export default async function AdminDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Low stock</CardTitle>
-            <Button asChild variant="ghost" size="sm">
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+            <CardTitle className="min-w-0">Low stock</CardTitle>
+            <Button asChild variant="ghost" size="sm" className="shrink-0">
               <Link href="/admin/products?stock=low">
                 <AlertTriangle className="size-4" aria-hidden="true" /> View all
               </Link>
@@ -226,12 +226,12 @@ export default async function AdminDashboardPage() {
             ) : (
               <ul className="space-y-2.5 text-sm">
                 {lowStock.map((variant) => (
-                  <li key={variant.id} className="flex items-center justify-between gap-3">
+                  <li key={variant.id} className="flex min-w-0 items-center justify-between gap-3">
                     <span className="min-w-0 truncate">
                       {variant.productName}
                       <span className="text-muted-foreground"> · {variant.label}</span>
                     </span>
-                    <Badge variant={variant.stock === 0 ? "destructive" : "warning"}>
+                    <Badge variant={variant.stock === 0 ? "destructive" : "warning"} className="shrink-0">
                       {variant.stock === 0 ? "Out of stock" : `${variant.stock} left`}
                     </Badge>
                   </li>

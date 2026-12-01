@@ -4,6 +4,7 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,20 @@ export default function CartPage() {
   const [estimating, setEstimating] = React.useState(false);
 
   const pincodeValid = /^[1-9]\d{5}$/.test(pincode);
+
+  // Every cart change gets a toast (spec fix: feedback on all item changes).
+  const changeQuantity = (line: (typeof lines)[number], quantity: number) => {
+    if (quantity <= 0) return removeLine(line);
+    setQuantity(line.variantSku, quantity);
+    toast.success(`${line.productName} · ${quantity} in bag`, {
+      description: line.variantLabel,
+    });
+  };
+
+  const removeLine = (line: (typeof lines)[number]) => {
+    remove(line.variantSku);
+    toast("Removed from bag", { description: `${line.productName} · ${line.variantLabel}` });
+  };
   const linesKey = lines.map((l) => `${l.variantSku}:${l.quantity}`).join("|");
   // The estimate is only displayed when it matches the CURRENT inputs —
   // stale results (old pincode/coupon/lines) are ignored at render time.
@@ -111,7 +126,7 @@ export default function CartPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_360px]">
-          <ul className="space-y-4">
+          <ul className="min-w-0 space-y-4">
             {lines.map((line) => (
               <li key={line.variantSku} className="flex gap-4 rounded-card border border-border/60 bg-card p-4">
                 <Link
@@ -134,18 +149,18 @@ export default function CartPage() {
                     <div className="flex h-10 items-center rounded-lg border border-border" role="group" aria-label={`Quantity for ${line.productName}`}>
                       <button
                         type="button"
-                        onClick={() => setQuantity(line.variantSku, line.quantity - 1)}
+                        onClick={() => changeQuantity(line, line.quantity - 1)}
                         aria-label="Decrease quantity"
-                        className="flex size-10 items-center justify-center rounded-l-lg transition-colors hover:bg-secondary/60 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="flex size-11 items-center justify-center rounded-l-lg transition-colors hover:bg-secondary/60 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
                         <Minus className="size-3.5" aria-hidden="true" />
                       </button>
                       <span className="w-8 text-center text-sm font-semibold tabular-nums">{line.quantity}</span>
                       <button
                         type="button"
-                        onClick={() => setQuantity(line.variantSku, line.quantity + 1)}
+                        onClick={() => changeQuantity(line, line.quantity + 1)}
                         aria-label="Increase quantity"
-                        className="flex size-10 items-center justify-center rounded-r-lg transition-colors hover:bg-secondary/60 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="flex size-11 items-center justify-center rounded-r-lg transition-colors hover:bg-secondary/60 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
                         <Plus className="size-3.5" aria-hidden="true" />
                       </button>
@@ -153,9 +168,9 @@ export default function CartPage() {
                     <p className="text-sm font-semibold">{formatPaise(line.pricePaise * line.quantity)}</p>
                     <button
                       type="button"
-                      onClick={() => remove(line.variantSku)}
+                      onClick={() => removeLine(line)}
                       aria-label={`Remove ${line.productName} from bag`}
-                      className="flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-red-50 hover:text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                      className="flex size-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-red-50 hover:text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
                     </button>

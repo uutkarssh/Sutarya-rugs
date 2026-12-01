@@ -37,7 +37,10 @@ export const productInput = z
   .object({
     name: z.string().trim().min(2, "Product name is required").max(160),
     slug: z.string().trim().max(90).optional().or(z.literal("")),
-    collectionId: z.string().min(1, "Choose a collection").cuid(),
+    // Appwrite row id (20-char hex or custom id) — NOT a Prisma cuid. The old
+    // .cuid() check rejected every real Appwrite collection id (they can start
+    // with a digit), which broke product creation after the migration.
+    collectionId: z.string().min(1, "Choose a collection").regex(/^[a-zA-Z0-9_-]{1,64}$/, "Invalid collection"),
     shortDescription: z.string().trim().max(300).optional().or(z.literal("")),
     description: z.string().trim().max(20000).optional().or(z.literal("")),
     material: z.string().trim().max(80).optional().or(z.literal("")),

@@ -8,7 +8,7 @@ import { createFamPaymentSession } from "@/lib/famgateway";
 import { expireOpenPayments } from "@/lib/payments";
 import { isFamGatewayConfigured } from "@/lib/env";
 import { getSessionUser } from "@/lib/auth/session";
-import { DEFAULT_SITE_URL } from "@/lib/constants";
+import { siteUrl } from "@/lib/site";
 import { retryPaymentSchema } from "@/lib/validation/checkout";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 import { releaseOrderStock, reserveStockForRetry } from "@/lib/orders-reservations";
@@ -81,7 +81,6 @@ export async function POST(request: NextRequest) {
   // Amount: the COD advance, or the full total for UPI.
   const payableNowPaise = order.paymentMethod === "COD" ? (order.advancePaise ?? order.totalPaise) : order.totalPaise;
 
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
   const paymentRowId = crypto.randomUUID().replace(/-/g, "");
   let session;
   try {

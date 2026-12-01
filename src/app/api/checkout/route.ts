@@ -27,7 +27,7 @@ import { formatOrderNumber, nextSequence } from "@/lib/orders";
 import { reservationExpiry, stockChangeOutcome } from "@/lib/orders-status";
 import { createFamPaymentSession } from "@/lib/famgateway";
 import { isFamGatewayConfigured } from "@/lib/env";
-import { DEFAULT_SITE_URL } from "@/lib/constants";
+import { siteUrl } from "@/lib/site";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 
 /**
@@ -219,7 +219,6 @@ export async function POST(request: NextRequest) {
   // return URL is keyed by the local payment row id (pre-generated,
   // deterministic) because the FamGateway order id only exists after this
   // call.
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
   let famSession: { famOrderId: string; paymentUrl: string; paymentRowId: string } | null = null;
   if (!isFamGatewayConfigured()) {
     return NextResponse.json(

@@ -24,6 +24,7 @@ export const RATE_LIMITS = {
   contact: { limit: 5, windowSeconds: 60 },
   enquiry: { limit: 5, windowSeconds: 60 },
   review: { limit: 5, windowSeconds: 60 },
+  pincode: { limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

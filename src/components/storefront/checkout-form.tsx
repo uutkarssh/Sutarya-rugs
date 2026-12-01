@@ -52,14 +52,33 @@ type Estimate = {
   unavailable: boolean;
 };
 
+type SavedAddress = {
+  id: string;
+  name: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+  isDefault: boolean;
+};
+
 export function CheckoutForm({
   prefill,
+  savedAddresses,
+  defaultPincode,
   codEnabled,
   onlineEnabled,
+  codSettings,
 }: {
   prefill: { email: string; name: string; phone: string } | null;
+  savedAddresses: SavedAddress[];
+  defaultPincode: string | null;
   codEnabled: boolean;
   onlineEnabled: boolean;
+  codSettings: { advancePercent: number; refundPolicyText: string } | null;
 }) {
   const router = useRouter();
   const { lines, hydrated } = useCart();
@@ -68,6 +87,17 @@ export function CheckoutForm({
   const [estimate, setEstimate] = React.useState<Estimate | null>(null);
   const [estimating, setEstimating] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+
+  // "Deliver to" card (Fix request 2 §4): pick a saved address, edit the
+  // choice, or enter a new one. Defaults to the default address, else the
+  // guest's remembered address from localStorage.
+  const [selectedAddressId, setSelectedAddressId] = React.useState<string | null>(
+    () => savedAddresses.find((a) => a.isDefault)?.id ?? savedAddresses[0]?.id ?? null,
+  );
+  const [addressMode, setAddressMode] = React.useState<"card" | "form">(
+    savedAddresses.length > 0 ? "card" : "form",
+  );
+  const [showPicker, setShowPicker] = React.useState(false);
 
   const form = useForm<CheckoutFormValues>({
     resolver: zodResolver(formSchema),
@@ -79,6 +109,74 @@ export function CheckoutForm({
   });
 
   const pincode = form.watch("address.pincode");
+
+  // Guest prefill from the remembered address on this device (after mount —
+  // SSR renders the empty form, hydration fills it once). The remembered
+  // PINCODE covers buyers who never typed a full address on this device.
+  React.useEffect(() => {
+    if (savedAddresses.length > 0) return;
+    try {
+      const raw = window.localStorage.getItem("sr_guest_address");
+      const guest = raw
+        ? (JSON.parse(raw) as Partial<CheckoutFormValues["address"]> & { email?: string })
+        : null;
+      const rememberedPincode = window.localStorage.getItem("sr_pincode");
+      if (!guest && !rememberedPincode) return;
+      form.reset({
+        email: form.getValues("email") || guest?.email || "",
+        phone: form.getValues("phone") || guest?.phone || "",
+        address: {
+          name: guest?.name ?? form.getValues("address.name"),
+          phone: guest?.phone ?? form.getValues("address.phone"),
+          line1: guest?.line1 ?? "",
+          line2: guest?.line2 ?? "",
+          city: guest?.city ?? "",
+          state: guest?.state ?? "",
+          pincode: guest?.pincode ?? rememberedPincode ?? defaultPincode ?? "",
+          country: "India",
+        },
+      });
+    } catch {
+      /* non-fatal */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the remembered pincode in sync when the customer edits it here.
+  React.useEffect(() => {
+    if (/^[1-9]\d{5}$/.test(pincode)) {
+      try {
+        window.localStorage.setItem("sr_pincode", pincode);
+      } catch {
+        /* non-fatal */
+      }
+    }
+  }, [pincode]);
+
+  const selectedAddress = savedAddresses.find((a) => a.id === selectedAddressId) ?? null;
+
+  // The form's address fields are the source of truth; choosing a saved
+  // address loads its values INTO the form (the server re-validates).
+  function applySavedAddress(address: SavedAddress) {
+    setSelectedAddressId(address.id);
+    setShowPicker(false);
+    setAddressMode("card");
+    form.setValue("address.name", address.name, { shouldValidate: true });
+    form.setValue("address.phone", address.phone, { shouldValidate: true });
+    form.setValue("address.line1", address.line1, { shouldValidate: true });
+    form.setValue("address.line2", address.line2 ?? "", { shouldValidate: false });
+    form.setValue("address.city", address.city, { shouldValidate: true });
+    form.setValue("address.state", address.state, { shouldValidate: true });
+    form.setValue("address.pincode", address.pincode, { shouldValidate: true });
+    form.setValue("address.country", "India");
+  }
+
+  // Preload the default address once on mount.
+  React.useEffect(() => {
+    const initial = savedAddresses.find((a) => a.id === selectedAddressId);
+    if (initial && form.getValues("address.line1") === "") applySavedAddress(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const linesKey = lines.map((l) => `${l.variantSku}:${l.quantity}`).join("|");
   // Only display an estimate that matches the CURRENT inputs; stale results
@@ -155,8 +253,20 @@ export function CheckoutForm({
         return;
       }
 
+      if (json.orderNumber) {
+        try {
+          const guestAddress = { ...values.address, email: values.email };
+          localStorage.setItem("sr_guest_address", JSON.stringify(guestAddress));
+          if (/^[1-9]\d{5}$/.test(values.address.pincode)) {
+            localStorage.setItem("sr_pincode", values.address.pincode);
+          }
+        } catch {
+          /* localStorage unavailable — non-fatal */
+        }
+      }
+
       if (paymentMethod === "COD") {
-        toast.success("Order placed!", { description: `Order ${json.orderNumber}` });
+        toast.success("Order started!", { description: `Order ${json.orderNumber} — complete the advance payment to confirm it.` });
         router.push(`/order/${json.orderNumber}`);
         router.refresh();
         return;
@@ -229,12 +339,102 @@ export function CheckoutForm({
             </CardContent>
           </Card>
 
-          {/* Address */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Shipping address</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
+          {/* Address — saved "Deliver to" card when the buyer has an address
+              book (Fix request 2 §4), full form otherwise. */}
+          {addressMode === "card" && selectedAddress ? (
+            <Card>
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle>Delivering to</CardTitle>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setShowPicker((v) => !v)}>
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setSelectedAddressId(null);
+                      setAddressMode("form");
+                    }}
+                  >
+                    New address
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="rounded-xl border border-border p-4 text-sm leading-relaxed">
+                  <p className="font-medium">{selectedAddress.name}</p>
+                  <p className="text-muted-foreground">
+                    {selectedAddress.line1}{selectedAddress.line2 ? `, ${selectedAddress.line2}` : ""}
+                    <br />
+                    {selectedAddress.city}, {selectedAddress.state} {selectedAddress.pincode}
+                    <br />
+                    {selectedAddress.country} · {selectedAddress.phone}
+                  </p>
+                  {selectedAddress.isDefault && <p className="mt-2 text-xs text-muted-foreground">Default address</p>}
+                </div>
+                {showPicker && (
+                  <ul className="space-y-2" aria-label="Saved addresses">
+                    {savedAddresses.map((address) => (
+                      <li key={address.id}>
+                        <button
+                          type="button"
+                          onClick={() => applySavedAddress(address)}
+                          className={
+                            "min-h-11 w-full rounded-xl border p-3 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 " +
+                            (address.id === selectedAddress.id ? "border-primary bg-secondary/40" : "border-border hover:bg-secondary/40")
+                          }
+                        >
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{address.name}</span>
+                            {address.isDefault && (
+                              <span className="rounded-full bg-terracotta-soft px-2 py-0.5 text-[10px] font-semibold text-terracotta-deep">DEFAULT</span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {address.line1}, {address.city} · {address.pincode}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAddressId(null);
+                          setAddressMode("form");
+                          setShowPicker(false);
+                        }}
+                        className="min-h-11 w-full rounded-xl border border-dashed border-sand-deep p-3 text-left text-sm font-medium text-terracotta outline-none transition-colors hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring/60"
+                      >
+                        + Deliver to a new address
+                      </button>
+                    </li>
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle>{savedAddresses.length > 0 ? "New shipping address" : "Shipping address"}</CardTitle>
+                {savedAddresses.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setAddressMode("card");
+                      const restore = savedAddresses.find((a) => a.id === selectedAddressId) ?? savedAddresses.find((a) => a.isDefault) ?? savedAddresses[0];
+                      if (restore) applySavedAddress(restore);
+                    }}
+                  >
+                    Use a saved address
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
                 name="address.name"
@@ -326,8 +526,9 @@ export function CheckoutForm({
                   </FormItem>
                 )}
               />
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Payment */}
           <Card>
@@ -356,13 +557,21 @@ export function CheckoutForm({
                 {codEnabled && (
                   <label className="flex min-h-20 cursor-pointer items-start gap-3 rounded-xl border border-border p-4 has-[[data-state=checked]]:border-primary">
                     <RadioGroupItem value="COD" className="mt-1" />
-                    <span>
+                    <span className="min-w-0">
                       <span className="flex items-center gap-2 text-sm font-semibold">
                         <Banknote className="size-4" aria-hidden="true" /> Cash on Delivery
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
-                        Pay the courier when your rug arrives. Available on eligible orders.
+                        {codSettings
+                          ? `Pay ${codSettings.advancePercent}% advance online now — the courier collects the rest on delivery.`
+                          : "Pay an advance online now — the courier collects the rest on delivery."}
                       </span>
+                      {codSettings?.refundPolicyText && (
+                        <span className="mt-2 block rounded-lg bg-secondary/60 p-2 text-xs leading-relaxed text-muted-foreground">
+                          <strong className="font-medium text-foreground">Advance refund policy:</strong>{" "}
+                          {codSettings.refundPolicyText}
+                        </span>
+                      )}
                     </span>
                   </label>
                 )}
@@ -372,8 +581,13 @@ export function CheckoutForm({
 
           <Button type="submit" size="lg" className="w-full" disabled={busy || estimating}>
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-            {paymentMethod === "COD" ? "Place order" : "Pay securely"}
-            {freshEstimate && ` · ${formatPaise(freshEstimate.totalPaise)}`}
+            {paymentMethod === "COD" ? "Pay advance & place order" : "Pay securely"}
+            {freshEstimate &&
+              ` · ${formatPaise(
+                paymentMethod === "COD" && codSettings
+                  ? Math.ceil((freshEstimate.totalPaise * codSettings.advancePercent) / 100)
+                  : freshEstimate.totalPaise,
+              )}`}
           </Button>
           <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <ShieldCheck className="size-3.5" aria-hidden="true" />
@@ -453,6 +667,18 @@ export function CheckoutForm({
                   <dt className="text-muted-foreground">Shipping</dt>
                   <dd>{freshEstimate.shippingPaise === 0 ? "Free" : formatPaise(freshEstimate.shippingPaise)}</dd>
                 </div>
+                {paymentMethod === "COD" && codSettings && (
+                  <div className="flex justify-between text-sm">
+                    <dt className="text-muted-foreground">Pay now ({codSettings.advancePercent}% advance)</dt>
+                    <dd className="font-medium">{formatPaise(Math.ceil((freshEstimate.totalPaise * codSettings.advancePercent) / 100))}</dd>
+                  </div>
+                )}
+                {paymentMethod === "COD" && codSettings && (
+                  <div className="flex justify-between text-sm">
+                    <dt className="text-muted-foreground">Pay on delivery</dt>
+                    <dd>{formatPaise(freshEstimate.totalPaise - Math.ceil((freshEstimate.totalPaise * codSettings.advancePercent) / 100))}</dd>
+                  </div>
+                )}
                 <Separator />
                 <div className="flex justify-between text-base font-semibold">
                   <dt>Total</dt>

@@ -17,7 +17,7 @@ export default async function NewSitePagePage() {
       <ContentEditor
         kind="page"
         id={null}
-        initial={{ title: "", slug: "", excerpt: "", body: "", coverImage: "", published: true, seoTitle: "", seoDescription: "" }}
+        initial={{ title: "", slug: "", excerpt: "", body: "", coverImage: "", published: true, seoTitle: "", seoDescription: "", seoNoindex: false, ogImage: "" }}
       />
     </div>
   );

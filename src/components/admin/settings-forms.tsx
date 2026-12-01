@@ -61,6 +61,7 @@ export function SettingsForms({ settings }: { settings: StoreSettings }) {
     phone: settings.store.phone,
     whatsappNumber: settings.store.whatsappNumber ?? "",
     address: settings.store.address,
+    socialSameAs: settings.social.sameAs.join(", "),
   });
   const [announcement, setAnnouncement] = React.useState(settings.announcement);
   const [shipping, setShipping] = React.useState({
@@ -73,6 +74,9 @@ export function SettingsForms({ settings }: { settings: StoreSettings }) {
   const [cod, setCod] = React.useState({
     enabled: settings.cod.enabled,
     maxOrderRupees: String(settings.cod.maxOrderPaise / 100),
+    advancePercent: String(settings.cod.advancePercent),
+    refundPolicyText: settings.cod.refundPolicyText,
+    serviceablePincodes: settings.cod.serviceablePincodes.join(", "),
   });
   const [lowStock, setLowStock] = React.useState(String(settings.lowStockThreshold));
 
@@ -104,6 +108,18 @@ export function SettingsForms({ settings }: { settings: StoreSettings }) {
         busy={busy === "store"}
         onSave={() => run("store", () => updateStoreSettings(store), "Store details saved")}
       >
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="st-social">Social profile URLs (for search-engine schema)</Label>
+          <Input
+            id="st-social"
+            value={store.socialSameAs}
+            onChange={(e) => setStore((s) => ({ ...s, socialSameAs: e.target.value }))}
+            placeholder="e.g. https://instagram.com/sutaryarugs, https://facebook.com/sutaryarugs"
+          />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Comma separated https URLs. Shown to search engines as your official profiles (schema sameAs). Leave empty until you create them.
+          </p>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="st-name">Store name</Label>
@@ -223,7 +239,7 @@ export function SettingsForms({ settings }: { settings: StoreSettings }) {
 
       <Section
         title="Cash on Delivery"
-        description="Offered only when enabled, the order total is under the limit, and the pincode is serviceable."
+        description="Offered only when enabled, the order total is under the limit, and the pincode is serviceable. The advance is collected online at checkout; the balance on delivery."
         busy={busy === "cod"}
         onSave={() => run("cod", () => updateCodSettings(cod), "COD settings saved")}
       >
@@ -231,9 +247,48 @@ export function SettingsForms({ settings }: { settings: StoreSettings }) {
           <Switch id="cod-enabled" checked={cod.enabled} onCheckedChange={(v) => setCod((s) => ({ ...s, enabled: v }))} />
           <Label htmlFor="cod-enabled">Enable Cash on Delivery</Label>
         </div>
-        <div className="max-w-56 space-y-2">
-          <Label htmlFor="cod-max">COD limit per order (₹)</Label>
-          <Input id="cod-max" inputMode="decimal" value={cod.maxOrderRupees} onChange={(e) => setCod((s) => ({ ...s, maxOrderRupees: e.target.value }))} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="cod-max">COD limit per order (₹)</Label>
+            <Input id="cod-max" inputMode="decimal" value={cod.maxOrderRupees} onChange={(e) => setCod((s) => ({ ...s, maxOrderRupees: e.target.value }))} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cod-advance">Advance collected online (%)</Label>
+            <Input
+              id="cod-advance"
+              inputMode="numeric"
+              value={cod.advancePercent}
+              onChange={(e) => setCod((s) => ({ ...s, advancePercent: e.target.value.replace(/\D/g, "") }))}
+            />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Whole number 1–100 (default 40). The server rounds the advance UP to the next paisa — the customer never pays less than this share.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="cod-pincodes">Serviceable pincodes</Label>
+          <Input
+            id="cod-pincodes"
+            value={cod.serviceablePincodes}
+            onChange={(e) => setCod((s) => ({ ...s, serviceablePincodes: e.target.value }))}
+            placeholder="e.g. 110001, 221401, 400001 (leave empty = all India)"
+          />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Comma or space separated 6-digit pincodes. Leave empty to allow COD everywhere in India.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="cod-refund">Advance refund policy (shown at checkout)</Label>
+          <Textarea
+            id="cod-refund"
+            value={cod.refundPolicyText}
+            onChange={(e) => setCod((s) => ({ ...s, refundPolicyText: e.target.value }))}
+            rows={3}
+            maxLength={600}
+          />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            This text is displayed next to the COD option at checkout. Refunds are sent from your UPI app (the gateway is non-custodial) and recorded via the admin order page.
+          </p>
         </div>
       </Section>
 

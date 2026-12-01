@@ -1,17 +1,20 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { createRow, deleteRow, findRow, getRow, listRows, T, updateRow } from "@/lib/appwrite/tables";
 import { mapCollection } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
+import { recordSlugRedirect } from "@/lib/slug-redirects";
+import { CATALOG_CACHE_TAG } from "@/lib/catalog-data";
 import { slugify, uniqueSlug } from "@/lib/slug";
 import { collectionInput } from "@/lib/validation/product";
 import type { ActionResult } from "@/actions/admin/products";
 
 function revalidateCollections(slug?: string) {
+  updateTag(CATALOG_CACHE_TAG); // unstable_cache catalog readers
   revalidatePath("/");
   revalidatePath("/collections");
   revalidatePath("/sitemap.xml");
@@ -44,6 +47,10 @@ export async function createCollection(payload: unknown): Promise<ActionResult> 
     imageUrl: data.imageUrl || null,
     sortOrder: data.sortOrder,
     isActive: data.isActive,
+    seoTitle: data.seoTitle || null,
+    seoDescription: data.seoDescription || null,
+    seoNoindex: data.seoNoindex ?? false,
+    ogImage: data.ogImage || null,
   });
 
   await writeAudit({
@@ -91,6 +98,10 @@ export async function updateCollection(id: string, payload: unknown): Promise<Ac
     imageUrl: data.imageUrl || null,
     sortOrder: data.sortOrder,
     isActive: data.isActive,
+    seoTitle: data.seoTitle || null,
+    seoDescription: data.seoDescription || null,
+    seoNoindex: data.seoNoindex ?? false,
+    ogImage: data.ogImage || null,
   });
 
   await writeAudit({
@@ -101,7 +112,10 @@ export async function updateCollection(id: string, payload: unknown): Promise<Ac
     diff: { name: { from: existing.name, to: data.name }, active: { from: existing.isActive, to: data.isActive } },
   });
   revalidateCollections(desiredSlug);
-  if (existing.slug !== desiredSlug) revalidatePath(`/collections/${existing.slug}`);
+  if (existing.slug !== desiredSlug) {
+    revalidatePath(`/collections/${existing.slug}`);
+    await recordSlugRedirect(existing.slug, "COLLECTION", desiredSlug);
+  }
   return { ok: true, id };
 }
 

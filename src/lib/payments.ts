@@ -5,20 +5,30 @@ import { Query } from "node-appwrite";
 import { findRow, getRow, listRows, runTransaction, updateRow, T } from "@/lib/appwrite/tables";
 import { jsonText, mapOrder, mapPayment, type Order, type Payment } from "@/lib/appwrite/models";
 import { amountMatchesPaise, verifyFamPayment } from "@/lib/famgateway";
+import { decidePaymentConfirmation } from "@/lib/payment-logic";
+import { notifyAdminOfOrder, notifyOrder } from "@/lib/email";
+import { formatPaise } from "@/lib/money";
 
 /**
- * Shared, idempotent payment confirmation for FamGateway UPI orders.
+ * Shared, idempotent payment confirmation for FamGateway UPI orders
+ * (Fix request 2, Sections 2–3).
  *
  * Three entry points converge here (spec Section K.4 — a closed browser tab
  * never loses a paid order, and processing is idempotent):
- *   • POST /api/webhooks/famgateway  (signature-verified push)
+ *   • POST /api/webhooks/famgateway  (HMAC-signature-verified push)
  *   • GET  /api/checkout/return      (hosted-checkout redirect)
  *   • POST /api/checkout/verify      (our own UI polling → server check)
  *
  * NOTHING is marked paid on the client's say-so: every path asks the
  * FamGateway verify-order endpoint (server-to-server, API key) or verifies
- * the HMAC webhook signature, and the settled amount must equal the order
- * total computed by OUR server at checkout.
+ * the HMAC webhook signature, and the settled amount must equal the amount
+ * OUR server requested for that session (full total for UPI, the advance for
+ * COD).
+ *
+ * On verified payment the order becomes CONFIRMED — the ONLY moment it turns
+ * into a real order: owner notifications fire here (never at checkout
+ * creation), and COD orders become PARTIALLY_PAID with advance/balance
+ * stored.
  */
 
 export type ConfirmOutcome =
@@ -35,9 +45,28 @@ export async function findPaymentByFamOrderId(famOrderId: string): Promise<{ pay
   return { payment, order: mapOrder(orderRow) };
 }
 
+/** Fire-and-forget notifications — the single email swap point. */
+function fireNotifications(order: Order, verifiedAmountPaise: number, itemCount: number): void {
+  const notification = {
+    orderNumber: order.orderNumber,
+    email: order.email,
+    totalPaise: order.totalPaise,
+    itemCount,
+    paymentMethod: order.paymentMethod,
+    status: "CONFIRMED",
+    paidNowPaise: verifiedAmountPaise,
+    balanceDuePaise: order.paymentMethod === "COD" ? order.totalPaise - verifiedAmountPaise : 0,
+  };
+  void notifyOrder(notification).catch(() => {});
+  if (process.env.ADMIN_EMAIL) {
+    void notifyAdminOfOrder(notification, process.env.ADMIN_EMAIL).catch(() => {});
+  }
+}
+
 /**
- * Authoritative confirmation: asks FamGateway, checks the amount, then marks
- * the payment CAPTURED and the order PAID/CONFIRMED — exactly once.
+ * Authoritative confirmation: asks FamGateway (or trusts the pre-verified
+ * webhook), checks the amount against the session's requested amount, then
+ * marks the payment CAPTURED and the order CONFIRMED — exactly once.
  */
 export async function confirmFamPayment(params: {
   famOrderId: string;
@@ -49,14 +78,6 @@ export async function confirmFamPayment(params: {
   if (!found) return { ok: false, status: "not_found", message: "No matching order for this payment." };
   const { payment, order } = found;
 
-  // IDEMPOTENCY: already processed.
-  if (order.paymentStatus === "PAID") {
-    return { ok: true, orderNumber: order.orderNumber, alreadyPaid: true };
-  }
-  if (order.status === "CANCELLED") {
-    return { ok: false, status: "not_found", message: "This order was cancelled." };
-  }
-
   let utr: string | null = null;
   let senderName: string | null = null;
   let amount: string | number | null = null;
@@ -66,10 +87,6 @@ export async function confirmFamPayment(params: {
     utr = params.webhook.utr ?? null;
     senderName = params.webhook.senderName ?? null;
     amount = params.webhook.amount ?? null;
-    if (order.status !== "PENDING_PAYMENT") {
-      // Paid through another path already handled above; nothing to do.
-      return { ok: true, orderNumber: order.orderNumber, alreadyPaid: true };
-    }
   } else {
     // Ask the gateway (authoritative, server-to-server).
     let verification;
@@ -94,11 +111,12 @@ export async function confirmFamPayment(params: {
     amount = verification.amount;
   }
 
-  // AMOUNT CHECK: the settled amount must equal our server-computed total.
-  if (!amountMatchesPaise(amount, order.totalPaise)) {
+  // AMOUNT CHECK: the settled amount must equal what this session requested
+  // (full total for UPI, the advance for COD) — both computed by OUR server.
+  if (!amountMatchesPaise(amount, payment.amountPaise)) {
     console.error(
       `[payments] AMOUNT MISMATCH for ${order.orderNumber} (fam ${params.famOrderId}): ` +
-        `gateway=${String(amount)} expected=${order.totalPaise}p — NOT marked paid`,
+        `gateway=${String(amount)} requested=${payment.amountPaise}p — NOT marked paid`,
     );
     return {
       ok: false,
@@ -106,6 +124,35 @@ export async function confirmFamPayment(params: {
       message: "The paid amount does not match the order total. Our team will contact you.",
     };
   }
+
+  // Pure decision core (idempotency, cancellation, COD vs UPI split).
+  const decision = decidePaymentConfirmation({
+    orderStatus: order.status,
+    orderPaymentStatus: order.paymentStatus,
+    paymentAmountPaise: payment.amountPaise,
+    settledPaise: payment.amountPaise, // amountMatchesPaise guaranteed equality
+    paymentMethod: order.paymentMethod,
+  });
+
+  if (decision.action === "already_paid") {
+    return { ok: true, orderNumber: order.orderNumber, alreadyPaid: true };
+  }
+  if (decision.action === "reject_cancelled") {
+    return { ok: false, status: "not_found", message: "This order was cancelled." };
+  }
+  if (decision.action === "not_pending") {
+    // Legacy COD order that is CONFIRMED without online payment — nothing to do.
+    return { ok: true, orderNumber: order.orderNumber, alreadyPaid: true };
+  }
+  if (decision.action === "amount_mismatch") {
+    return { ok: false, status: "amount_mismatch", message: "The paid amount does not match the order total." };
+  }
+
+  const isAdvance = decision.action === "confirm_advance";
+  const nextPaymentStatus = isAdvance ? "PARTIALLY_PAID" : "PAID";
+
+  const itemRows = await listRows(T.orderItems, [Query.equal("orderId", order.id)]);
+  const itemCount = itemRows.reduce((sum, r) => sum + ((r.quantity as number) ?? 0), 0);
 
   await runTransaction(async (tx) => {
     await tx.update(T.payments, payment.id, {
@@ -115,15 +162,29 @@ export async function confirmFamPayment(params: {
       rawPayload: jsonText({ source: params.source, famOrderId: params.famOrderId, utr, senderName }),
     });
     if (order.status === "PENDING_PAYMENT") {
-      await tx.update(T.orders, order.id, { paymentStatus: "PAID", status: "CONFIRMED" });
+      await tx.update(T.orders, order.id, {
+        paymentStatus: nextPaymentStatus,
+        status: "CONFIRMED",
+        // For COD the advance/balance were computed at checkout and stored;
+        // they are re-asserted here so the row always matches the payment.
+        ...(isAdvance
+          ? { advancePaise: payment.amountPaise, balanceDuePaise: Math.max(0, order.totalPaise - payment.amountPaise) }
+          : {}),
+      });
       await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
         orderId: order.id,
         status: "CONFIRMED",
-        note: `UPI payment verified (UTR ${utr ?? "n/a"})`,
+        note: isAdvance
+          ? `COD advance ${formatPaise(payment.amountPaise)} verified (UTR ${utr ?? "n/a"}); balance ${formatPaise(order.totalPaise - payment.amountPaise)} on delivery`
+          : `UPI payment verified (UTR ${utr ?? "n/a"})`,
         createdByAdminId: null,
       });
     }
   });
+
+  // The ONLY place owner/customer emails fire (Section 2: orders reach the
+  // owner only after verified payment).
+  fireNotifications({ ...order, paymentStatus: nextPaymentStatus, status: "CONFIRMED" }, payment.amountPaise, itemCount);
 
   return { ok: true, orderNumber: order.orderNumber, alreadyPaid: false };
 }

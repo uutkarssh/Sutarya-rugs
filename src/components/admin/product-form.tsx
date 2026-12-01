@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { GripVertical, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { createProduct, updateProduct } from "@/actions/admin/products";
@@ -17,6 +17,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { WEAVE_TYPES, WEAVE_TYPE_LABELS, type WeaveType } from "@/lib/constants";
 import { parseRupeeStringToPaise } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { setUnsavedChanges } from "@/lib/unsaved-changes";
+import { SeoFields } from "@/components/admin/seo-fields";
 
 export type ProductFormCollection = { id: string; name: string };
 
@@ -39,6 +41,8 @@ export type ProductFormInitial = {
   isNew: boolean;
   seoTitle: string;
   seoDescription: string;
+  seoNoindex: boolean;
+  ogImage: string;
   variants: {
     sku: string;
     label: string;
@@ -68,6 +72,16 @@ const splitList = (value: string): string[] =>
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean);
+
+/** Live slug for the SEO preview (mirrors the server's slugify output). */
+const slugifyPreview = (value: string): string =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
 
 function FieldError({ error }: { error?: string }) {
   if (!error) return null;
@@ -109,12 +123,69 @@ export function ProductForm({
   const [isNew, setIsNew] = React.useState(initial?.isNew ?? false);
   const [seoTitle, setSeoTitle] = React.useState(initial?.seoTitle ?? "");
   const [seoDescription, setSeoDescription] = React.useState(initial?.seoDescription ?? "");
+  const [seoNoindex, setSeoNoindex] = React.useState(initial?.seoNoindex ?? false);
+  const [ogImage, setOgImage] = React.useState(initial?.ogImage ?? "");
   const [variants, setVariants] = React.useState<VariantRow[]>(initial?.variants?.length ? initial.variants : [emptyVariant()]);
 
   const [images, setImages] = React.useState<ProductFormInitial["images"]>(initial?.images ?? []);
   const [uploading, setUploading] = React.useState(false);
   const [dragIndex, setDragIndex] = React.useState<number | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // ---- Controlled tab bar: one horizontally scrollable row (never wraps,
+  // never pushes the active tab out) with the active tab scrolled into view.
+  const [tab, setTab] = React.useState("basics");
+  const tabsListRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    list.querySelector<HTMLElement>('[data-state="active"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "center",
+      behavior: "smooth",
+    });
+  }, [tab]);
+
+  // ---- Unsaved-changes tracking: serialized form state vs the initial
+  // snapshot. Drives the sticky bar warning, the sidebar nav guard and the
+  // beforeunload prompt.
+  const serializeState = React.useCallback(() => ({
+    name, slug, collectionId, shortDescription, description, material, weaveType,
+    origin, colors, tags, careInstructions, weightGrams, isActive, isFeatured,
+    isNew, seoTitle, seoDescription, seoNoindex, ogImage, variants, images,
+  }), [name, slug, collectionId, shortDescription, description, material, weaveType, origin, colors, tags, careInstructions, weightGrams, isActive, isFeatured, isNew, seoTitle, seoDescription, seoNoindex, ogImage, variants, images]);
+  const initialSnapshot = React.useMemo(
+    () => (initial ? JSON.stringify({
+      name: initial.name, slug: initial.slug, collectionId: initial.collectionId,
+      shortDescription: initial.shortDescription, description: initial.description,
+      material: initial.material, weaveType: initial.weaveType, origin: initial.origin,
+      colors: initial.colors, tags: initial.tags, careInstructions: initial.careInstructions,
+      weightGrams: initial.weightGrams, isActive: initial.isActive, isFeatured: initial.isFeatured,
+      isNew: initial.isNew, seoTitle: initial.seoTitle, seoDescription: initial.seoDescription,
+      seoNoindex: initial.seoNoindex, ogImage: initial.ogImage,
+      variants: initial.variants, images: initial.images,
+    }) : JSON.stringify({
+      name: "", slug: "", collectionId: collections[0]?.id ?? "", shortDescription: "",
+      description: "", material: "", weaveType: "OTHER", origin: "Bhadohi, Uttar Pradesh",
+      colors: "", tags: "", careInstructions: "", weightGrams: "0", isActive: true,
+      isFeatured: false, isNew: false, seoTitle: "", seoDescription: "",
+      seoNoindex: false, ogImage: "",
+      variants: [emptyVariant()], images: [],
+    })),
+    // Snapshot of what the form was mounted with — never recompute.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const dirty = React.useMemo(() => JSON.stringify(serializeState()) !== initialSnapshot, [serializeState, initialSnapshot]);
+
+  React.useEffect(() => {
+    setUnsavedChanges(dirty);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirty) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   const setVariant = (index: number, patch: Partial<VariantRow>) => {
     setVariants((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -208,6 +279,8 @@ export function ProductForm({
       isNew,
       seoTitle,
       seoDescription,
+      seoNoindex,
+      ogImage,
       variants: parsedVariants,
       images,
     };
@@ -215,6 +288,7 @@ export function ProductForm({
     try {
       const result = isEdit && initial ? await updateProduct(initial.id, payload) : await createProduct(payload);
       if (result.ok) {
+        setUnsavedChanges(false);
         toast.success(isEdit ? "Product updated" : "Product created", {
           description: "The storefront reflects the change immediately.",
         });
@@ -237,13 +311,16 @@ export function ProductForm({
 
   return (
     <div className="space-y-6">
-      <Tabs defaultValue="basics">
-        <TabsList className="flex w-full flex-wrap">
-          <TabsTrigger value="basics">Basics</TabsTrigger>
-          <TabsTrigger value="variants">Variants & Pricing</TabsTrigger>
-          <TabsTrigger value="images">Images ({images.length})</TabsTrigger>
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="seo">SEO</TabsTrigger>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList
+          ref={tabsListRef}
+          className="flex w-full min-w-0 items-center justify-start gap-1 overflow-x-auto rounded-xl bg-secondary p-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <TabsTrigger value="basics" className="flex-none">Basics</TabsTrigger>
+          <TabsTrigger value="variants" className="flex-none">Variants & Pricing</TabsTrigger>
+          <TabsTrigger value="images" className="flex-none">Images ({images.length})</TabsTrigger>
+          <TabsTrigger value="details" className="flex-none">Details</TabsTrigger>
+          <TabsTrigger value="seo" className="flex-none">SEO</TabsTrigger>
         </TabsList>
 
         {/* ---------- Basics ---------- */}
@@ -368,7 +445,7 @@ export function ProductForm({
 
         {/* ---------- Images ---------- */}
         <TabsContent value="images" className="space-y-4 rounded-card border border-border/60 bg-card p-5">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="space-y-2">
             <input
               ref={fileInputRef}
               id="pf-images"
@@ -380,9 +457,11 @@ export function ProductForm({
             />
             <Button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading || images.length >= 10}>
               {uploading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
-              Upload images (JPEG/PNG/WebP, max 5 MB each)
+              Upload images
             </Button>
-            <span className="text-xs text-muted-foreground">{images.length}/10 · drag to reorder · click star to set primary</span>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              JPEG, PNG or WebP · up to 5 MB each · {images.length}/10 uploaded · drag a photo to reorder, or use the arrow buttons
+            </p>
           </div>
           <FieldError error={errors.images} />
           {images.length === 0 ? (
@@ -390,7 +469,7 @@ export function ProductForm({
               No images yet. Products without images show a plain tinted panel on the storefront.
             </p>
           ) : (
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {images.map((image, i) => (
                 <li
                   key={`${image.url}-${i}`}
@@ -409,40 +488,60 @@ export function ProductForm({
                 >
                   <div className="relative aspect-square overflow-hidden rounded-lg">
                     <Image src={image.url} alt={image.alt || "Product image"} fill sizes="200px" className="object-cover" />
-                    {image.isPrimary && <Badge variant="terracotta" className="absolute top-1.5 left-1.5">Primary</Badge>}
                   </div>
                   <Input
                     aria-label={`Alt text for image ${i + 1}`}
                     value={image.alt}
                     onChange={(e) => setImages((prev) => prev.map((img, idx) => (idx === i ? { ...img, alt: e.target.value } : img)))}
-                    placeholder="Alt text"
-                    className="h-8 text-xs"
+                    placeholder="Alt text (describe the photo)"
+                    className="h-8 w-full text-xs"
                   />
-                  <div className="flex items-center justify-between gap-1">
-                    <GripVertical className="size-4 cursor-grab text-muted-foreground" aria-label="Drag to reorder" />
-                    <div className="flex gap-1">
-                      {!image.isPrimary && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 px-2 text-xs"
-                          onClick={() => setImages((prev) => prev.map((img, idx) => ({ ...img, isPrimary: idx === i })))}
-                        >
-                          Make primary
-                        </Button>
-                      )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      className="size-7"
+                      aria-label={`Move image ${i + 1} up`}
+                      disabled={i === 0}
+                      onClick={() => reorderImages(i, i - 1)}
+                    >
+                      <ChevronUp className="size-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      className="size-7"
+                      aria-label={`Move image ${i + 1} down`}
+                      disabled={i === images.length - 1}
+                      onClick={() => reorderImages(i, i + 1)}
+                    >
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    </Button>
+                    {image.isPrimary ? (
+                      <Badge variant="terracotta" className="ml-auto">Primary</Badge>
+                    ) : (
                       <Button
                         type="button"
                         variant="outline"
-                        size="icon-sm"
-                        className="size-7"
-                        aria-label={`Remove image ${i + 1}`}
-                        onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                        size="sm"
+                        className="ml-auto h-7 px-2 text-xs"
+                        onClick={() => setImages((prev) => prev.map((img, idx) => ({ ...img, isPrimary: idx === i })))}
                       >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        Make primary
                       </Button>
-                    </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      className="size-7 shrink-0 text-destructive"
+                      aria-label={`Remove image ${i + 1}`}
+                      onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
                   </div>
                 </li>
               ))}
@@ -501,20 +600,41 @@ export function ProductForm({
 
         {/* ---------- SEO ---------- */}
         <TabsContent value="seo" className="space-y-4 rounded-card border border-border/60 bg-card p-5">
-          <div className="space-y-2">
-            <Label htmlFor="pf-seo-title">SEO title (blank = product name)</Label>
-            <Input id="pf-seo-title" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} maxLength={200} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="pf-seo-desc">SEO description (blank = short description)</Label>
-            <Textarea id="pf-seo-desc" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} rows={3} maxLength={320} />
-          </div>
+          <SeoFields
+            path={`/products/${slug || slugifyPreview(name)}`}
+            fallbackTitle={name}
+            title={seoTitle}
+            onTitleChange={setSeoTitle}
+            description={seoDescription}
+            onDescriptionChange={setSeoDescription}
+            noindex={seoNoindex}
+            onNoindexChange={setSeoNoindex}
+            ogImage={ogImage}
+            onOgImageChange={setOgImage}
+            ogImageHint="Blank = the product's first photo. Uploaded images and any public https://… URL work."
+          />
         </TabsContent>
       </Tabs>
 
-      <div className="flex items-center justify-end gap-3 rounded-card border border-border/60 bg-card p-4">
-        {formError && <p className="mr-auto max-w-md text-sm font-medium text-destructive">{formError}</p>}
-        <Button type="button" variant="outline" onClick={() => router.push("/admin/products")}>
+      {/* Sticky action bar — always reachable on phones (sticky bottom +
+          safe-area padding), warns about unsaved changes before leaving. */}
+      <div className="sticky bottom-3 z-30 mt-2 flex flex-wrap items-center justify-end gap-3 rounded-card border border-border/60 bg-card/95 p-4 shadow-lg backdrop-blur">
+        {dirty && (
+          <p className="mr-auto max-w-full text-xs font-medium text-amber-700 sm:max-w-md sm:text-sm">
+            You have unsaved changes.
+          </p>
+        )}
+        {formError && !dirty && <p className="mr-auto max-w-full text-sm font-medium text-destructive sm:max-w-md">{formError}</p>}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            if (!dirty || window.confirm("Discard unsaved changes?")) {
+              setUnsavedChanges(false);
+              router.push("/admin/products");
+            }
+          }}
+        >
           Cancel
         </Button>
         <Button type="button" onClick={onSubmit} disabled={busy || name.trim().length < 2}>

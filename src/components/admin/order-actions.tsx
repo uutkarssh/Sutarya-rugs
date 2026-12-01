@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { markCodPaid, setOrderNotes, setOrderTracking, updateOrderStatus } from "@/actions/admin/orders";
+import { markCodPaid, refundCodAdvance, setOrderNotes, setOrderTracking, updateOrderStatus } from "@/actions/admin/orders";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,8 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { canTransition, ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/orders-status";
+import { formatPaise } from "@/lib/money";
 
-/** Status transitions, tracking, COD collection and internal notes. */
+/** Status transitions, tracking, COD balance collection, advance refund and notes. */
 export function OrderActions({
   orderId,
   currentStatus,
@@ -23,6 +24,9 @@ export function OrderActions({
   courierName,
   trackingNumber,
   notes,
+  advancePaise,
+  balanceDuePaise,
+  readOnly = false,
 }: {
   orderId: string;
   currentStatus: OrderStatus;
@@ -31,6 +35,10 @@ export function OrderActions({
   courierName: string;
   trackingNumber: string;
   notes: string;
+  advancePaise: number | null;
+  balanceDuePaise: number | null;
+  /** Abandoned checkouts are read-only (Fix request 2 §2). */
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -39,8 +47,21 @@ export function OrderActions({
   const [courier, setCourier] = React.useState(courierName);
   const [tracking, setTracking] = React.useState(trackingNumber);
   const [notesValue, setNotesValue] = React.useState(notes);
+  const [refundRef, setRefundRef] = React.useState("");
 
   const allowedNext = (Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).filter((s) => canTransition(currentStatus, s));
+
+  if (readOnly) {
+    return (
+      <Card className="border-amber-300/60">
+        <CardHeader><CardTitle>Abandoned checkout — read only</CardTitle></CardHeader>
+        <CardContent className="text-sm leading-relaxed text-muted-foreground">
+          This checkout was never paid, so it is not an order: no status changes, no fulfilment actions. Use the
+          customer details on this page to follow up if you want the sale.
+        </CardContent>
+      </Card>
+    );
+  }
 
   async function run(key: string, fn: () => Promise<{ ok: boolean; error?: string }>, success: string) {
     setBusy(key);
@@ -126,17 +147,68 @@ export function OrderActions({
         </CardContent>
       </Card>
 
-      {paymentMethod === "COD" && paymentStatus !== "PAID" && (
+      {paymentMethod === "COD" && (paymentStatus === "PARTIALLY_PAID" || paymentStatus === "PENDING") && (
         <Card>
-          <CardHeader><CardTitle>COD collection</CardTitle></CardHeader>
-          <CardContent>
+          <CardHeader><CardTitle>{paymentStatus === "PARTIALLY_PAID" ? "COD balance" : "COD collection"}</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {paymentStatus === "PARTIALLY_PAID" ? (
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Advance {formatPaise(advancePaise ?? 0)} was paid online. When the courier hands over the rug and
+                collects <strong>{formatPaise(balanceDuePaise ?? 0)}</strong>, mark it here — payment becomes PAID.
+              </p>
+            ) : (
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Legacy COD order (placed before the advance rule) — the full amount is collected at the door.
+              </p>
+            )}
             <Button
               className="w-full"
               disabled={busy !== null}
-              onClick={() => run("cod", () => markCodPaid({ orderId }), "Marked as paid")}
+              onClick={() =>
+                run(
+                  "cod",
+                  () => markCodPaid({ orderId }),
+                  paymentStatus === "PARTIALLY_PAID" ? "Balance collected — order fully paid" : "Marked as paid",
+                )
+              }
             >
               {busy === "cod" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-              Mark payment collected
+              {paymentStatus === "PARTIALLY_PAID" ? `Balance collected (${formatPaise(balanceDuePaise ?? 0)})` : "Mark payment collected"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {paymentMethod === "COD" && (paymentStatus === "PARTIALLY_PAID" || paymentStatus === "PAID") && (
+        <Card className="border-destructive/40">
+          <CardHeader><CardTitle>Refund advance</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Refunds are sent from YOUR UPI app (FamGateway is non-custodial — the money settled straight to your
+              account). Send {formatPaise(advancePaise ?? 0)} to the customer, then record it here with the UPI
+              reference. The order is cancelled and marked refunded.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor={`refund-ref-${orderId}`}>UPI refund reference (optional)</Label>
+              <Input
+                id={`refund-ref-${orderId}`}
+                value={refundRef}
+                onChange={(e) => setRefundRef(e.target.value)}
+                placeholder="e.g. 412345678901"
+                maxLength={120}
+              />
+            </div>
+            <Button
+              variant="destructive"
+              className="w-full"
+              disabled={busy !== null}
+              onClick={() => {
+                if (!window.confirm(`Record a refund of ${formatPaise(advancePaise ?? 0)} and cancel this order?`)) return;
+                void run("refund", () => refundCodAdvance({ orderId, refundReference: refundRef }), "Refund recorded and order cancelled");
+              }}
+            >
+              {busy === "refund" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+              Record advance refund
             </Button>
           </CardContent>
         </Card>

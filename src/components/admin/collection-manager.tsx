@@ -3,10 +3,11 @@
 import * as React from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Upload } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { createCollection, deleteCollection, updateCollection } from "@/actions/admin/collections";
+import { SeoFields } from "@/components/admin/seo-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,10 @@ export type CollectionRow = {
   sortOrder: number;
   isActive: boolean;
   productCount: number;
+  seoTitle: string;
+  seoDescription: string;
+  seoNoindex: boolean;
+  ogImage: string;
 };
 
 type FormState = {
@@ -42,6 +47,10 @@ type FormState = {
   imageUrl: string;
   sortOrder: string;
   isActive: boolean;
+  seoTitle: string;
+  seoDescription: string;
+  seoNoindex: boolean;
+  ogImage: string;
 };
 
 const emptyForm: FormState = {
@@ -52,6 +61,10 @@ const emptyForm: FormState = {
   imageUrl: "",
   sortOrder: "0",
   isActive: true,
+  seoTitle: "",
+  seoDescription: "",
+  seoNoindex: false,
+  ogImage: "",
 };
 
 /** Collections CRUD (spec Section J): image, order, active flag. */
@@ -80,6 +93,10 @@ export function CollectionManager({ rows }: { rows: CollectionRow[] }) {
       imageUrl: row.imageUrl,
       sortOrder: String(row.sortOrder),
       isActive: row.isActive,
+      seoTitle: row.seoTitle,
+      seoDescription: row.seoDescription,
+      seoNoindex: row.seoNoindex,
+      ogImage: row.ogImage,
     });
     setDialogOpen(true);
   }
@@ -120,6 +137,10 @@ export function CollectionManager({ rows }: { rows: CollectionRow[] }) {
         imageUrl: form.imageUrl,
         sortOrder: Number(form.sortOrder) || 0,
         isActive: form.isActive,
+        seoTitle: form.seoTitle,
+        seoDescription: form.seoDescription,
+        seoNoindex: form.seoNoindex,
+        ogImage: form.ogImage,
       };
       const result = editingId ? await updateCollection(editingId, payload) : await createCollection(payload);
       if (result.ok) {
@@ -157,31 +178,73 @@ export function CollectionManager({ rows }: { rows: CollectionRow[] }) {
         </Button>
       </div>
 
-      <div className="rounded-card border border-border/60 bg-card">
+      {/* Mobile: stacked card rows (a table cannot fit 390px — names and
+          badges overlapped). Each card carries every column's data. */}
+      <ul className="space-y-3 md:hidden">
+        {rows.map((row) => (
+          <li key={row.id} className="rounded-card border border-border/60 bg-card p-4">
+            <div className="flex items-start gap-3">
+              {row.imageUrl ? (
+                <Image src={row.imageUrl} alt="" width={48} height={48} className="size-12 shrink-0 rounded-lg object-cover" />
+              ) : (
+                <span className="size-12 shrink-0 rounded-lg bg-secondary" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 break-words font-medium leading-snug">{row.name}</p>
+                  {row.isActive ? <Badge variant="success">Active</Badge> : <Badge variant="secondary">Hidden</Badge>}
+                </div>
+                <p className="mt-0.5 break-all text-xs text-muted-foreground">/{row.slug}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant="outline">{row.group === "RUGS" ? "Rugs" : "Handicrafts"}</Badge>
+                  <span className="text-muted-foreground">{row.productCount} products</span>
+                  <span className="text-muted-foreground">· order {row.sortOrder}</span>
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(row)}>
+                <Pencil className="size-3.5" aria-hidden="true" /> Edit
+              </Button>
+              <Button variant="outline" size="sm" className="flex-1 text-destructive" onClick={() => remove(row)}>
+                <Trash2 className="size-3.5" aria-hidden="true" /> Delete
+              </Button>
+            </div>
+          </li>
+        ))}
+        {rows.length === 0 && (
+          <li className="rounded-card border border-dashed border-sand-deep p-8 text-center text-sm text-muted-foreground">
+            No collections yet.
+          </li>
+        )}
+      </ul>
+
+      {/* Desktop: proper table with fixed column widths + ellipsis. */}
+      <div className="hidden rounded-card border border-border/60 bg-card md:block">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Collection</TableHead>
-              <TableHead>Group</TableHead>
-              <TableHead className="text-right">Products</TableHead>
-              <TableHead className="text-right">Order</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right" aria-label="Row actions" />
+              <TableHead className="w-[34%]">Collection</TableHead>
+              <TableHead className="w-[14%]">Group</TableHead>
+              <TableHead className="w-[10%] text-right">Products</TableHead>
+              <TableHead className="w-[10%] text-right">Order</TableHead>
+              <TableHead className="w-[12%]">Status</TableHead>
+              <TableHead className="w-[20%] text-right" aria-label="Row actions" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id}>
-                <TableCell>
+                <TableCell className="max-w-0">
                   <div className="flex items-center gap-3">
                     {row.imageUrl ? (
-                      <Image src={row.imageUrl} alt="" width={40} height={40} className="size-10 rounded-lg object-cover" />
+                      <Image src={row.imageUrl} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-cover" />
                     ) : (
-                      <span className="size-10 rounded-lg bg-secondary" aria-hidden="true" />
+                      <span className="size-10 shrink-0 rounded-lg bg-secondary" aria-hidden="true" />
                     )}
-                    <div>
-                      <p className="font-medium">{row.name}</p>
-                      <p className="text-xs text-muted-foreground">/{row.slug}</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{row.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">/{row.slug}</p>
                     </div>
                   </div>
                 </TableCell>
@@ -203,6 +266,11 @@ export function CollectionManager({ rows }: { rows: CollectionRow[] }) {
                 </TableCell>
               </TableRow>
             ))}
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">No collections yet.</TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </div>
@@ -279,6 +347,22 @@ export function CollectionManager({ rows }: { rows: CollectionRow[] }) {
             <div className="flex items-center gap-3">
               <Switch id="cf-active" checked={form.isActive} onCheckedChange={(v) => setForm((f) => ({ ...f, isActive: v }))} />
               <Label htmlFor="cf-active">Active (shown in navigation)</Label>
+            </div>
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-sm font-semibold">SEO</p>
+              <SeoFields
+                path={`/collections/${form.slug || form.name.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/[\s_]+/g, "-")}`}
+                fallbackTitle={form.name}
+                title={form.seoTitle}
+                onTitleChange={(v) => setForm((f) => ({ ...f, seoTitle: v }))}
+                description={form.seoDescription}
+                onDescriptionChange={(v) => setForm((f) => ({ ...f, seoDescription: v }))}
+                noindex={form.seoNoindex}
+                onNoindexChange={(v) => setForm((f) => ({ ...f, seoNoindex: v }))}
+                ogImage={form.ogImage}
+                onOgImageChange={(v) => setForm((f) => ({ ...f, ogImage: v }))}
+                ogImageHint="Blank = the collection tile image."
+              />
             </div>
           </div>
           <DialogFooter>

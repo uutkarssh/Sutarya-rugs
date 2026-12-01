@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { saveBlogPost, saveSitePage } from "@/actions/admin/content";
+import { SeoFields } from "@/components/admin/seo-fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,6 +38,8 @@ export function ContentEditor({
     published: boolean;
     seoTitle: string;
     seoDescription: string;
+    seoNoindex: boolean;
+    ogImage: string;
   };
 }) {
   const router = useRouter();
@@ -59,6 +62,8 @@ export function ContentEditor({
         published: form.published,
         seoTitle: form.seoTitle,
         seoDescription: form.seoDescription,
+        seoNoindex: form.seoNoindex,
+        ogImage: form.ogImage,
       };
       const result =
         kind === "blog"
@@ -99,18 +104,27 @@ export function ContentEditor({
             </div>
           </>
         )}
-        <div className="space-y-2">
-          <Label htmlFor="ce-seo-title">SEO title (optional)</Label>
-          <Input id="ce-seo-title" value={form.seoTitle} onChange={(e) => setForm((f) => ({ ...f, seoTitle: e.target.value }))} maxLength={200} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="ce-seo-desc">SEO description (optional)</Label>
-          <Input id="ce-seo-desc" value={form.seoDescription} onChange={(e) => setForm((f) => ({ ...f, seoDescription: e.target.value }))} maxLength={320} />
-        </div>
         <div className="flex items-center gap-3 sm:col-span-2">
           <Switch id="ce-published" checked={form.published} onCheckedChange={(v) => setForm((f) => ({ ...f, published: v }))} />
           <Label htmlFor="ce-published">Published (visible on the storefront)</Label>
         </div>
+      </div>
+
+      <div className="rounded-card border border-border/60 bg-card p-5">
+        <p className="mb-4 text-sm font-semibold">SEO</p>
+        <SeoFields
+          path={`${kind === "blog" ? "/blog" : "/pages"}/${form.slug || form.title.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/[\s_]+/g, "-")}`}
+          fallbackTitle={form.title}
+          title={form.seoTitle}
+          onTitleChange={(v) => setForm((f) => ({ ...f, seoTitle: v }))}
+          description={form.seoDescription}
+          onDescriptionChange={(v) => setForm((f) => ({ ...f, seoDescription: v }))}
+          noindex={form.seoNoindex}
+          onNoindexChange={(v) => setForm((f) => ({ ...f, seoNoindex: v }))}
+          ogImage={form.ogImage}
+          onOgImageChange={(v) => setForm((f) => ({ ...f, ogImage: v }))}
+          ogImageHint={kind === "blog" ? "Blank = the cover image." : "Blank = the store default social image."}
+        />
       </div>
 
       <Tabs defaultValue="write">

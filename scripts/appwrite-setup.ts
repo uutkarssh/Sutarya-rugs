@@ -46,7 +46,7 @@ const ROLE = ["CUSTOMER", "ADMIN"];
 const GROUP = ["RUGS", "HANDICRAFTS"];
 const WEAVE = ["HAND_KNOTTED", "HANDWOVEN", "HAND_TUFTED", "FLATWEAVE", "OTHER"];
 const PAYMENT_METHOD = ["UPI", "COD"];
-const PAYMENT_STATUS = ["PENDING", "PAID", "FAILED", "REFUNDED"];
+const PAYMENT_STATUS = ["PENDING", "PAID", "PARTIALLY_PAID", "FAILED", "REFUNDED"];
 const ORDER_STATUS = [
   "PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED",
   "CANCELLED", "RETURN_REQUESTED", "RETURNED",
@@ -66,6 +66,7 @@ const SCHEMA: TableDef[] = [
       { kind: "string", key: "name", size: 100 },
       { kind: "string", key: "phone", size: 20 },
       { kind: "enum", key: "role", elements: ROLE, xdefault: "CUSTOMER" },
+      { kind: "string", key: "defaultPincode", size: 6 },
     ],
     indexes: [{ key: "email_unique", type: "unique", columns: ["email"] }],
   },
@@ -97,6 +98,10 @@ const SCHEMA: TableDef[] = [
       { kind: "string", key: "imageUrl", size: 2048 },
       { kind: "integer", key: "sortOrder", xdefault: 0 },
       { kind: "boolean", key: "isActive", xdefault: true },
+      { kind: "string", key: "seoTitle", size: 200 },
+      { kind: "string", key: "seoDescription", size: 320 },
+      { kind: "boolean", key: "seoNoindex", xdefault: false },
+      { kind: "string", key: "ogImage", size: 2048 },
     ],
     indexes: [
       { key: "slug_unique", type: "unique", columns: ["slug"] },
@@ -125,6 +130,8 @@ const SCHEMA: TableDef[] = [
       { kind: "boolean", key: "isNew", xdefault: false },
       { kind: "string", key: "seoTitle", size: 200 },
       { kind: "string", key: "seoDescription", size: 320 },
+      { kind: "boolean", key: "seoNoindex", xdefault: false },
+      { kind: "string", key: "ogImage", size: 2048 },
       { kind: "datetime", key: "archivedAt" },
     ],
     indexes: [
@@ -218,6 +225,10 @@ const SCHEMA: TableDef[] = [
       { kind: "string", key: "trackingNumber", size: 80 },
       { kind: "string", key: "courierName", size: 80 },
       { kind: "text", key: "notes" },
+      { kind: "integer", key: "advancePaise", min: 0 },
+      { kind: "integer", key: "balanceDuePaise", min: 0 },
+      { kind: "datetime", key: "reservationExpiresAt" },
+      { kind: "datetime", key: "stockReleasedAt" },
     ],
     indexes: [
       { key: "order_number_unique", type: "unique", columns: ["orderNumber"] },
@@ -341,6 +352,8 @@ const SCHEMA: TableDef[] = [
       { kind: "boolean", key: "published", xdefault: false },
       { kind: "string", key: "seoTitle", size: 200 },
       { kind: "string", key: "seoDescription", size: 320 },
+      { kind: "boolean", key: "seoNoindex", xdefault: false },
+      { kind: "string", key: "ogImage", size: 2048 },
       { kind: "datetime", key: "publishedAt" },
     ],
     indexes: [
@@ -357,6 +370,8 @@ const SCHEMA: TableDef[] = [
       { kind: "text", key: "body", required: true },
       { kind: "string", key: "seoTitle", size: 200 },
       { kind: "string", key: "seoDescription", size: 320 },
+      { kind: "boolean", key: "seoNoindex", xdefault: false },
+      { kind: "string", key: "ogImage", size: 2048 },
       { kind: "boolean", key: "published", xdefault: true },
     ],
     indexes: [
@@ -395,6 +410,16 @@ const SCHEMA: TableDef[] = [
       { kind: "datetime", key: "expiresAt", required: true },
     ],
     indexes: [{ key: "expires_idx", type: "key", columns: ["expiresAt"] }],
+  },
+  {
+    id: "slug_redirects",
+    name: "Slug redirects",
+    columns: [
+      { kind: "string", key: "fromSlug", size: 200, required: true },
+      { kind: "string", key: "entityType", size: 20, required: true },
+      { kind: "string", key: "toSlug", size: 200, required: true },
+    ],
+    indexes: [{ key: "from_entity_idx", type: "key", columns: ["fromSlug", "entityType"] }],
   },
 ];
 

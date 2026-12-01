@@ -78,6 +78,8 @@ export default async function EditProductPage({ params }: { params: Params }) {
           isNew: product.isNew,
           seoTitle: product.seoTitle ?? "",
           seoDescription: product.seoDescription ?? "",
+          seoNoindex: product.seoNoindex,
+          ogImage: product.ogImage ?? "",
           variants: variants.map((v) => ({
             sku: v.sku,
             label: v.label,

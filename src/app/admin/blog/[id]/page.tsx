@@ -42,6 +42,8 @@ export default async function EditBlogPostPage({ params }: { params: Params }) {
           coverImage: post.coverImage ?? "",
           published: post.published,
           seoTitle: post.seoTitle ?? "",
+          seoNoindex: post.seoNoindex,
+          ogImage: post.ogImage ?? "",
           seoDescription: post.seoDescription ?? "",
         }}
       />

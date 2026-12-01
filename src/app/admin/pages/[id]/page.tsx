@@ -42,6 +42,8 @@ export default async function EditSitePagePage({ params }: { params: Params }) {
           coverImage: "",
           published: page.published,
           seoTitle: page.seoTitle ?? "",
+          seoNoindex: page.seoNoindex,
+          ogImage: page.ogImage ?? "",
           seoDescription: page.seoDescription ?? "",
         }}
       />

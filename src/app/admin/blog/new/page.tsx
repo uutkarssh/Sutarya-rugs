@@ -17,7 +17,7 @@ export default async function NewBlogPostPage() {
       <ContentEditor
         kind="blog"
         id={null}
-        initial={{ title: "", slug: "", excerpt: "", body: "", coverImage: "", published: false, seoTitle: "", seoDescription: "" }}
+        initial={{ title: "", slug: "", excerpt: "", body: "", coverImage: "", published: false, seoTitle: "", seoDescription: "", seoNoindex: false, ogImage: "" }}
       />
     </div>
   );

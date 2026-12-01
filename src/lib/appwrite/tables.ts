@@ -38,6 +38,7 @@ export const T = {
   blogPosts: "blog_posts",
   sitePages: "site_pages",
   siteSettings: "site_settings",
+  slugRedirects: "slug_redirects",
   auditLogs: "audit_logs",
   rateLimitBuckets: "rate_limit_buckets",
 } as const;

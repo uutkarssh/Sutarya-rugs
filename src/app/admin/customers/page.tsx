@@ -4,6 +4,7 @@ import { Query } from "node-appwrite";
 
 import { listRows, T } from "@/lib/appwrite/tables";
 import { mapOrder, mapProfile } from "@/lib/appwrite/models";
+import { isMerchantOrder } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -74,9 +75,11 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
               <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">No customers found.</TableCell></TableRow>
             )}
             {customers.map((customer) => {
-              const nonCancelled = customer.orders.filter((o) => o.status !== "CANCELLED");
-              const ltv = nonCancelled.reduce((sum, o) => sum + o.totalPaise, 0);
-              const latest = customer.orders[0];
+              // Fix request 2 §2: customer order counts and lifetime value
+              // count PAID orders only — abandoned checkouts never count.
+              const paidOrders = customer.orders.filter(isMerchantOrder);
+              const ltv = paidOrders.filter((o) => o.status !== "CANCELLED").reduce((sum, o) => sum + o.totalPaise, 0);
+              const latest = paidOrders[0];
               return (
                 <TableRow key={customer.id}>
                   <TableCell>
@@ -84,7 +87,7 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
                     <span className="block text-xs text-muted-foreground">{customer.email}{customer.phone ? ` · ${customer.phone}` : ""}</span>
                   </TableCell>
                   <TableCell>{customer.role === "ADMIN" ? <Badge variant="terracotta">Admin</Badge> : <Badge variant="secondary">Customer</Badge>}</TableCell>
-                  <TableCell className="text-right">{nonCancelled.length}</TableCell>
+                  <TableCell className="text-right">{paidOrders.length}</TableCell>
                   <TableCell className="text-right font-medium">{formatPaise(ltv)}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {latest ? (

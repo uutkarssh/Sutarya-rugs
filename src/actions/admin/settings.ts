@@ -1,12 +1,13 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { upsertRow, T } from "@/lib/appwrite/tables";
 import { jsonText } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
+import { SETTINGS_CACHE_TAG } from "@/lib/settings";
 import type { ActionResult } from "@/actions/admin/products";
 
 /**
@@ -31,6 +32,7 @@ const storeSchema = z
       .refine((v) => v === "" || /^\d{10,15}$/.test(v), "WhatsApp: 10–15 digits, digits only (e.g. 919876543210)")
       .transform((v) => (v === "" ? null : v)),
     address: z.string().trim().max(200),
+    socialSameAs: z.string().trim().max(2000).optional().or(z.literal("")),
   })
   .strict();
 
@@ -85,11 +87,24 @@ const codSchema = z
   .object({
     enabled: z.boolean(),
     maxOrderRupees: z.string().trim().min(1),
+    advancePercent: z.string().trim().min(1),
+    refundPolicyText: z.string().trim().max(600),
+    serviceablePincodes: z.string().trim().max(4000),
   })
   .strict()
   .superRefine((data, ctx) => {
     if (!Number.isFinite(Number(data.maxOrderRupees)) || Number(data.maxOrderRupees) < 0) {
       ctx.addIssue({ code: "custom", message: "COD limit must be zero or more", path: ["maxOrderRupees"] });
+    }
+    const pct = Number(data.advancePercent);
+    if (!Number.isInteger(pct) || pct < 1 || pct > 100) {
+      ctx.addIssue({ code: "custom", message: "Advance must be a whole number between 1 and 100", path: ["advancePercent"] });
+    }
+    const pincodes = data.serviceablePincodes.split(/[\s,;]+/).map((p) => p.trim()).filter(Boolean);
+    for (const [i, p] of pincodes.entries()) {
+      if (!/^[1-9]\d{5}$/.test(p)) {
+        ctx.addIssue({ code: "custom", message: `"${p}" is not a valid 6-digit pincode`, path: ["serviceablePincodes", i] });
+      }
     }
   });
 
@@ -107,6 +122,9 @@ const rupeesToPaise = (rupees: string): number => Math.round(Number(rupees) * 10
 
 async function saveSetting(key: string, value: unknown): Promise<void> {
   await upsertRow(T.siteSettings, key, { value: jsonText(value) });
+  // Bust the cross-request settings cache so the storefront sees the change
+  // immediately (unstable_cache is tag-scoped, not path-scoped).
+  updateTag(SETTINGS_CACHE_TAG);
 }
 
 export async function updateStoreSettings(payload: unknown): Promise<ActionResult> {
@@ -115,6 +133,12 @@ export async function updateStoreSettings(payload: unknown): Promise<ActionResul
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
   await saveSetting("store", parsed.data);
+  // Social profile URLs (schema sameAs) live in their own settings row.
+  const sameAs = (parsed.data.socialSameAs ?? "")
+    .split(/[\s,]+/)
+    .map((u) => u.trim())
+    .filter((u) => /^https:\/\//.test(u));
+  await saveSetting("social", { sameAs });
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.store",
@@ -178,14 +202,23 @@ export async function updateCodSettings(payload: unknown): Promise<ActionResult>
   const parsed = codSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please fix the form." };
 
-  const value = { enabled: parsed.data.enabled, maxOrderPaise: rupeesToPaise(parsed.data.maxOrderRupees) };
+  const value = {
+    enabled: parsed.data.enabled,
+    maxOrderPaise: rupeesToPaise(parsed.data.maxOrderRupees),
+    advancePercent: Math.min(100, Math.max(1, Number(parsed.data.advancePercent))),
+    refundPolicyText: parsed.data.refundPolicyText,
+    serviceablePincodes: parsed.data.serviceablePincodes
+      .split(/[\s,;]+/)
+      .map((p) => p.trim())
+      .filter(Boolean),
+  };
   await saveSetting("cod", value);
   await writeAudit({
     actorProfileId: admin.id,
     action: "settings.cod",
     entityType: "SiteSetting",
     entityId: "cod",
-    diff: value,
+    diff: { ...value, serviceablePincodes: value.serviceablePincodes.length },
   });
   revalidatePath("/admin/settings");
   revalidatePath("/checkout");

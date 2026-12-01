@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { Operator, Query } from "node-appwrite";
 
 import {
+  createRow,
   findRow,
   getRow,
   isConflict,
@@ -15,17 +16,18 @@ import { isDbConfigured } from "@/lib/appwrite/client";
 import { mapCoupon, mapVariant, jsonText } from "@/lib/appwrite/models";
 import { getSessionUser } from "@/lib/auth/session";
 import { normalizeIndianMobile, isValidIndianPincode } from "@/lib/validation/auth";
+import { formatPaise } from "@/lib/money";
 import { checkoutSchema } from "@/lib/validation/checkout";
 import { computeTotals, isCodEligible } from "@/lib/pricing/totals";
+import { computeCodAdvance } from "@/lib/pricing/cod";
 import { shippingFeePaise, cartWeightKg } from "@/lib/pricing/shipping";
 import { validateCoupon } from "@/lib/pricing/coupons";
 import { getStoreSettings } from "@/lib/settings";
 import { formatOrderNumber, nextSequence } from "@/lib/orders";
-import { stockChangeOutcome } from "@/lib/orders-status";
+import { reservationExpiry, stockChangeOutcome } from "@/lib/orders-status";
 import { createFamPaymentSession } from "@/lib/famgateway";
 import { isFamGatewayConfigured } from "@/lib/env";
 import { DEFAULT_SITE_URL } from "@/lib/constants";
-import { notifyAdminOfOrder, notifyOrder } from "@/lib/email";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
 
 /**
@@ -188,49 +190,57 @@ export async function POST(request: NextRequest) {
 
   const totals = computeTotals(orderLines, { discountPaise, shippingPaise });
 
-  // COD rules (spec Section K.5). At launch every valid Indian pincode is
-  // COD-serviceable (manual fulfilment); the check is centralized here so a
-  // serviceability list can be plugged in later.
+  // COD rules (spec Section K.5 + Fix request 2 §3): COD requires an online
+  // ADVANCE payment, so the gateway must be configured; eligibility covers
+  // the flag, the order limit and pincode serviceability.
   if (input.paymentMethod === "COD") {
+    const allowed = settings.cod.serviceablePincodes.length === 0 || settings.cod.serviceablePincodes.includes(pincode);
     const cod = isCodEligible({
-      codEnabled: settings.cod.enabled,
+      codEnabled: settings.cod.enabled && isFamGatewayConfigured(),
       codMaxOrderPaise: settings.cod.maxOrderPaise,
       totalPaise: totals.totalPaise,
-      pincodeServiceable: true,
+      pincodeServiceable: allowed,
     });
     if (!cod.eligible) {
-      return NextResponse.json({ error: cod.reason }, { status: 400 });
-    }
-  }
-
-  // For UPI payments, create the FamGateway session FIRST; if that fails the
-  // customer has lost nothing (no local order row yet). The return URL is
-  // keyed by the local payment row id (pre-generated, deterministic) because
-  // the FamGateway order id only exists after this call.
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
-  let famSession: { famOrderId: string; paymentUrl: string; paymentRowId: string } | null = null;
-  if (input.paymentMethod === "UPI") {
-    if (!isFamGatewayConfigured()) {
       return NextResponse.json(
-        { error: "Online payment is not available on this store right now. Please choose Cash on Delivery." },
+        { error: isFamGatewayConfigured() ? cod.reason : `${cod.reason} Online payment is required for the COD advance.` },
         { status: 400 },
       );
     }
-    try {
-      const paymentRowId = crypto.randomUUID().replace(/-/g, "");
-      const session = await createFamPaymentSession({
-        amountPaise: totals.totalPaise,
-        customerName: input.address.name,
-        customerEmail: input.email,
-        customerPhone: phone,
-        returnUrl: `${siteUrl}/api/checkout/return?p=${paymentRowId}`,
-        webhookUrl: `${siteUrl}/api/webhooks/famgateway`,
-      });
-      famSession = { famOrderId: session.famOrderId, paymentUrl: session.checkoutUrl, paymentRowId };
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "Online payment is unavailable right now.";
-      return NextResponse.json({ error: `${message} You can still order with Cash on Delivery.` }, { status: 502 });
-    }
+  }
+
+  // Amount charged ONLINE at checkout: the full total for UPI, the computed
+  // advance for COD (Fix request 2 §3 — server-side, paise, rounded UP).
+  const codSplit = input.paymentMethod === "COD" ? computeCodAdvance(totals.totalPaise, settings.cod.advancePercent) : null;
+  const payableNowPaise = codSplit ? codSplit.advancePaise : totals.totalPaise;
+
+  // Payment session (UPI: full total / COD: advance only). Created FIRST; if
+  // it fails the customer has lost nothing (no local order row yet). The
+  // return URL is keyed by the local payment row id (pre-generated,
+  // deterministic) because the FamGateway order id only exists after this
+  // call.
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
+  let famSession: { famOrderId: string; paymentUrl: string; paymentRowId: string } | null = null;
+  if (!isFamGatewayConfigured()) {
+    return NextResponse.json(
+      { error: "Online payment is not available on this store right now. Please try again later or contact us." },
+      { status: 400 },
+    );
+  }
+  try {
+    const paymentRowId = crypto.randomUUID().replace(/-/g, "");
+    const session = await createFamPaymentSession({
+      amountPaise: payableNowPaise,
+      customerName: input.address.name,
+      customerEmail: input.email,
+      customerPhone: phone,
+      returnUrl: `${siteUrl}/api/checkout/return?p=${paymentRowId}`,
+      webhookUrl: `${siteUrl}/api/webhooks/famgateway`,
+    });
+    famSession = { famOrderId: session.famOrderId, paymentUrl: session.checkoutUrl, paymentRowId };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Online payment is unavailable right now.";
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 
   const sessionUser = await getSessionUser();
@@ -352,9 +362,15 @@ export async function POST(request: NextRequest) {
           shippingPaise: totals.shippingPaise,
           discountPaise: totals.discountPaise,
           totalPaise: totals.totalPaise,
+          advancePaise: codSplit?.advancePaise ?? null,
+          balanceDuePaise: codSplit?.balanceDuePaise ?? null,
+          reservationExpiresAt: reservationExpiry().toISOString(),
+          stockReleasedAt: null,
           paymentMethod: input.paymentMethod,
           paymentStatus: "PENDING",
-          status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
+          // BOTH methods start unpaid: the order becomes real (CONFIRMED) only
+          // when the gateway verifies the payment (webhook/verify/return).
+          status: "PENDING_PAYMENT",
           couponCode: appliedCoupon,
           trackingNumber: null,
           courierName: null,
@@ -374,8 +390,11 @@ export async function POST(request: NextRequest) {
         );
         await tx.create(T.orderEvents, crypto.randomUUID().replace(/-/g, ""), {
           orderId,
-          status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT",
-          note: input.paymentMethod === "COD" ? "Order placed (Cash on Delivery)" : "Order created, awaiting payment",
+          status: "PENDING_PAYMENT",
+          note:
+            input.paymentMethod === "COD"
+              ? `Order created — pay the advance ${formatPaise(payableNowPaise)} online, ${formatPaise(codSplit?.balanceDuePaise ?? 0)} on delivery`
+              : "Order created, awaiting payment",
           createdByAdminId: null,
         });
         if (famSession) {
@@ -384,13 +403,13 @@ export async function POST(request: NextRequest) {
             famOrderId: famSession.famOrderId,
             utr: null,
             senderName: null,
-            amountPaise: totals.totalPaise,
+            amountPaise: payableNowPaise,
             status: "CREATED",
             rawPayload: null,
           });
         }
 
-        return { id: orderId, orderNumber, totalPaise: totals.totalPaise, status: input.paymentMethod === "COD" ? "CONFIRMED" : "PENDING_PAYMENT" };
+        return { id: orderId, orderNumber, totalPaise: totals.totalPaise, status: "PENDING_PAYMENT" };
       });
     } catch (e) {
       if (e instanceof Error && e.message === "COUPON_CONFLICT") {
@@ -415,19 +434,27 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "We couldn’t place your order. Please try again — you have not been charged." }, { status: 500 });
   }
 
-  // Notifications (single swap point, never blocks the response path).
-  const notification = {
-    orderNumber: created.orderNumber,
-    email: input.email,
-    totalPaise: created.totalPaise,
-    itemCount: orderLines.reduce((sum, l) => sum + l.quantity, 0),
-    paymentMethod: input.paymentMethod,
-    status: created.status,
-  };
-  void notifyOrder(notification);
-  if (process.env.ADMIN_EMAIL) {
-    void notifyAdminOfOrder(notification, process.env.ADMIN_EMAIL);
+  // First checkout address → the customer's default address book entry
+  // (Fix request 2 §4). Only what the user submitted, only when they have
+  // no addresses yet.
+  if (sessionUser) {
+    try {
+      const existing = await listRows(T.addresses, [Query.equal("profileId", sessionUser.id), Query.limit(1)]);
+      if (existing.length === 0) {
+        await createRow(T.addresses, crypto.randomUUID().replace(/-/g, ""), {
+          profileId: sessionUser.id,
+          ...shippingAddress,
+          isDefault: true,
+        });
+      }
+    } catch (e) {
+      // Address book is a convenience — never fail checkout over it.
+      console.error("[checkout] address book save failed:", e instanceof Error ? e.message : "unknown");
+    }
   }
+
+  // NOTE (Fix request 2 §2): NO notifications fire here. Emails and owner
+  // alerts are sent only after the payment is VERIFIED (lib/payments.ts).
 
   // Let the buyer see their confirmation page (httpOnly cookie, 1 day).
   const response = NextResponse.json({
@@ -436,6 +463,8 @@ export async function POST(request: NextRequest) {
     totalPaise: created.totalPaise,
     paymentMethod: input.paymentMethod,
     paymentUrl: famSession?.paymentUrl ?? null,
+    payableNowPaise,
+    balanceDuePaise: codSplit?.balanceDuePaise ?? 0,
   });
   const cookie = request.cookies.get("recent_orders")?.value;
   const recent = cookie ? cookie.split(",").filter(Boolean).slice(-4) : [];

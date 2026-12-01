@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { confirmLeaveIfUnsaved } from "@/lib/unsaved-changes";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -55,6 +56,9 @@ function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () 
             // so the browser Back button cannot walk back into the public site
             // one admin page at a time (spec: exits are Logout / View store).
             onClick={(e) => {
+              // Unsaved-changes guard: leaving a dirty form (e.g. a half
+              // edited product) must be a conscious choice.
+              if (!confirmLeaveIfUnsaved()) return;
               e.preventDefault();
               router.replace(item.href);
               onNavigate?.();
@@ -165,6 +169,7 @@ export function AdminShell({
   }
 
   async function logout() {
+    if (!confirmLeaveIfUnsaved("You have unsaved changes. Sign out anyway?")) return;
     try {
       const { signOutAction } = await import("@/lib/appwrite/auth-actions");
       await signOutAction();

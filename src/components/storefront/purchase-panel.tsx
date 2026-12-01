@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/hooks/use-cart";
 import { formatPaise } from "@/lib/money";
+import { useRememberedPincode } from "@/lib/delivery-pincode";
+import { DeliverToPincode } from "@/components/storefront/deliver-to-pincode";
 import { cn } from "@/lib/utils";
 
 export type PurchaseVariant = {
@@ -39,6 +41,36 @@ export function PurchasePanel({
   const maxQty = Math.max(1, selected?.stock ?? 0);
   const [qty, setQty] = React.useState(1);
   const [qtyForSku, setQtyForSku] = React.useState(selectedSku);
+
+  // Delivery check (Fix request 2 §4): uses the REMEMBERED pincode — the
+  // customer is never asked twice. Shows the server-computed shipping for
+  // this product to that pincode.
+  const deliveryPincode = useRememberedPincode();
+  const [shippingInfo, setShippingInfo] = React.useState<{ feePaise: number; free: boolean } | null>(null);
+
+  React.useEffect(() => {
+    if (!deliveryPincode || !selected) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/cart/estimate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lines: [{ sku: selected.sku, quantity: qty }], pincode: deliveryPincode }),
+        });
+        const json: { shippingPaise?: number } = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok && typeof json.shippingPaise === "number") {
+          setShippingInfo({ feePaise: json.shippingPaise, free: json.shippingPaise === 0 });
+        }
+      } catch {
+        /* transient — the cart shows the authoritative numbers */
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [deliveryPincode, selected, qty]);
 
   // Reset quantity when the selected variant changes (render-time adjust,
   // the pattern React recommends instead of an effect).
@@ -152,6 +184,19 @@ export function PurchasePanel({
           <ShoppingBag className="size-4" aria-hidden="true" />
           {soldOut ? "Out of stock" : "Add to cart"}
         </Button>
+      </div>
+
+      {/* Delivery check with the remembered pincode. */}
+      <div className="space-y-1 rounded-xl border border-border/60 bg-secondary/30 p-3 text-sm">
+        <DeliverToPincode />
+        {deliveryPincode && shippingInfo && (
+          <p className="text-xs text-muted-foreground">
+            {shippingInfo.free
+              ? "Free shipping to this pincode on this piece."
+              : `Shipping to this pincode: ${formatPaise(shippingInfo.feePaise)} (free above ₹4,999).`}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">Handwoven in Bhadohi · delivered across India.</p>
       </div>
     </div>
   );

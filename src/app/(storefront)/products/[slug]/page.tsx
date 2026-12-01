@@ -18,6 +18,8 @@ import { getApprovedReviews, getReviewEligibility } from "@/lib/reviews-data";
 import { getStoreSettings } from "@/lib/settings";
 import { formatPaise } from "@/lib/money";
 import { siteUrl } from "@/lib/site";
+import { findRedirectedSlug } from "@/lib/slug-redirects";
+import { permanentRedirect } from "next/navigation";
 
 type Params = Promise<{ slug: string }>;
 
@@ -33,17 +35,27 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const { slug } = await params;
   const product = await getProductBySlug(slug);
   // notFound() here (before streaming) yields a true 404 status for unknown
-  // product slugs — important for SEO (no soft-404s).
-  if (!product) notFound();
+  // product slugs — important for SEO (no soft-404s). A known OLD slug gets
+  // a PERMANENT redirect to its new URL (no link rot).
+  if (!product) {
+    const redirected = await findRedirectedSlug(slug, "PRODUCT");
+    if (redirected) permanentRedirect(`/products/${redirected}`);
+    notFound();
+  }
   const description = product.seoDescription ?? product.shortDescription ?? undefined;
   return {
     title: product.seoTitle ?? product.name,
     description,
     alternates: { canonical: `/products/${product.slug}` },
+    robots: product.seoNoindex ? { index: false, follow: true } : undefined,
     openGraph: {
       title: product.seoTitle ?? product.name,
       description,
-      images: product.images[0] ? [{ url: product.images[0].url, alt: product.images[0].alt }] : undefined,
+      images: product.ogImage
+        ? [{ url: product.ogImage, alt: product.name }]
+        : product.images[0]
+          ? [{ url: product.images[0].url, alt: product.images[0].alt }]
+          : undefined,
     },
   };
 }
@@ -55,7 +67,11 @@ export default async function ProductPage({ params }: { params: Params }) {
     getStoreSettings(),
     getSessionUser(),
   ]);
-  if (!product || product.variants.length === 0) notFound();
+  if (!product || product.variants.length === 0) {
+    const redirected = await findRedirectedSlug(slug, "PRODUCT");
+    if (redirected) permanentRedirect(`/products/${redirected}`);
+    notFound();
+  }
 
   // Reviews: approved reviews always shown; submission open to verified
   // buyers (delivered order containing this product, no existing review).
@@ -90,8 +106,10 @@ export default async function ProductPage({ params }: { params: Params }) {
     ],
   ];
 
-  // JSON-LD: Product + BreadcrumbList (spec Section I — SEO).
-  const productJsonLd = {
+  // JSON-LD: Product + BreadcrumbList (spec Section I — SEO). aggregateRating
+  // is included ONLY when real approved reviews exist (Fix request 2 §6.2 —
+  // no fake ratings).
+  const productJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
@@ -110,6 +128,15 @@ export default async function ProductPage({ params }: { params: Params }) {
         : "https://schema.org/OutOfStock",
     },
   };
+  if (reviews.length > 0) {
+    productJsonLd.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1),
+      reviewCount: reviews.length,
+      bestRating: 5,
+      worstRating: 1,
+    };
+  }
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",

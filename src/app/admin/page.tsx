@@ -5,7 +5,8 @@ import { AlertTriangle, ArrowRight, IndianRupee, MessageSquareText, Package, Sho
 import { listRows, T } from "@/lib/appwrite/tables";
 import { mapEnquiry, mapOrder, mapOrderItem, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { getStoreSettings } from "@/lib/settings";
-import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { isAbandonedCheckout, isMerchantOrder, ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { releaseExpiredReservations } from "@/lib/orders-reservations";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,9 @@ export default async function AdminDashboardPage() {
 
   const settings = await getStoreSettings();
 
+  // Lazy stock-reservation expiry sweep (cheap, bounded).
+  await releaseExpiredReservations().catch(() => {});
+
   // Dashboard aggregates run in memory over the order tables (store scale:
   // hundreds to low-thousands of orders — same approach as admin filters).
   const [orderRows, enquiryRows, itemRows, variantRows, productRows] = await Promise.all([
@@ -49,18 +53,24 @@ export default async function AdminDashboardPage() {
   const variants = variantRows.map(mapVariant);
   const products = productRows.map(mapProduct);
 
-  const notCancelled = allOrders.filter((o) => o.status !== "CANCELLED");
+  // Fix request 2 §2: ONLY real (paid) orders drive every dashboard number.
+  // Abandoned checkouts are excluded everywhere.
+  const merchantOrders = allOrders.filter(isMerchantOrder);
+  const abandonedCount = allOrders.filter(isAbandonedCheckout).length;
+  const notCancelled = merchantOrders.filter((o) => o.status !== "CANCELLED");
   const dayStart = istDayStart();
   const monthStart = istMonthStart();
   const todayOrders = notCancelled.filter((o) => o.createdAt >= dayStart).length;
   const monthOrders = notCancelled.filter((o) => o.createdAt >= monthStart).length;
   const todayRevenue = notCancelled.filter((o) => o.createdAt >= dayStart).reduce((sum, o) => sum + o.totalPaise, 0);
   const monthRevenue = notCancelled.filter((o) => o.createdAt >= monthStart).reduce((sum, o) => sum + o.totalPaise, 0);
-  const pendingOrders = allOrders.filter((o) => ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING"].includes(o.status)).length;
+  const pendingOrders = merchantOrders.filter((o) => ["CONFIRMED", "PROCESSING"].includes(o.status)).length;
 
-  // Top products: quantity summed per product name.
+  // Top products: quantity summed per product name (paid orders only).
+  const merchantOrderIds = new Set(merchantOrders.map((o) => o.id));
   const qtyByName = new Map<string, number>();
   for (const item of items) {
+    if (!merchantOrderIds.has(item.orderId)) continue;
     qtyByName.set(item.productName, (qtyByName.get(item.productName) ?? 0) + item.quantity);
   }
   const topProducts = [...qtyByName.entries()]
@@ -68,7 +78,7 @@ export default async function AdminDashboardPage() {
     .slice(0, 5)
     .map(([productName, quantity]) => ({ productName, quantity }));
 
-  const recentOrders = allOrders.slice(0, 6);
+  const recentOrders = merchantOrders.slice(0, 6);
 
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const start = istDayStart(6 - i);
@@ -100,7 +110,12 @@ export default async function AdminDashboardPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Orders and revenue in IST. Cancelled orders are excluded.</p>
+        <p className="text-sm text-muted-foreground">
+          Orders and revenue in IST, PAID orders only (unpaid attempts excluded).
+          {abandonedCount > 0 && (
+            <> Unpaid attempts: <Link href="/admin/orders?view=abandoned" className="font-medium text-foreground underline underline-offset-4">{abandonedCount} abandoned checkout{abandonedCount === 1 ? "" : "s"}</Link></>
+          )}
+        </p>
       </div>
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -1,11 +1,16 @@
 import "server-only";
 
 import { getResendConfig } from "@/lib/env";
+import { formatPaise } from "@/lib/money";
 
 /**
- * Order notifications (spec Section K.8): a SINGLE function so email can be
- * swapped or disabled. Behind the optional Resend env vars — when absent,
- * the notification is logged (visible in server logs) and nothing is sent.
+ * Order notifications (spec Section K.8 + Fix request 2 Sections 2–3): a
+ * SINGLE function so email can be swapped or disabled. Behind the optional
+ * Resend env vars — when absent, the notification is logged (visible in
+ * server logs) and nothing is sent.
+ *
+ * Emails fire ONLY after a payment is verified (see lib/payments.ts) — never
+ * for abandoned checkouts.
  */
 
 export type OrderNotification = {
@@ -15,22 +20,34 @@ export type OrderNotification = {
   itemCount: number;
   paymentMethod: "UPI" | "COD";
   status: string;
+  /** Amount actually received online (full total for UPI, the advance for COD). */
+  paidNowPaise?: number;
+  /** COD balance the courier collects on delivery. */
+  balanceDuePaise?: number;
 };
 
 function renderText(n: OrderNotification): string {
-  return [
+  const lines = [
     `Thank you for your order from Sutarya Rugs!`,
     ``,
     `Order number: ${n.orderNumber}`,
     `Status: ${n.status}`,
-    `Payment: ${n.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online payment)"}`,
-    `Items: ${n.itemCount}`,
-    `Total: ₹${(n.totalPaise / 100).toLocaleString("en-IN")}`,
+    `Payment: ${n.paymentMethod === "COD" ? "Cash on Delivery (advance paid online)" : "UPI (online payment)"}`,
+    `Total: ${formatPaise(n.totalPaise)}`,
+  ];
+  if (n.paymentMethod === "COD" && n.paidNowPaise != null && n.balanceDuePaise != null && n.balanceDuePaise > 0) {
+    lines.push(
+      `Paid now (advance): ${formatPaise(n.paidNowPaise)}`,
+      `Pay on delivery: ${formatPaise(n.balanceDuePaise)}`,
+    );
+  }
+  lines.push(
     ``,
     `Track your order any time: /track-order`,
     ``,
     `— Sutarya Rugs, Bhadohi`,
-  ].join("\n");
+  );
+  return lines.join("\n");
 }
 
 /** The single notification entry point. Never throws. */
@@ -63,22 +80,26 @@ export async function notifyOrder(notification: OrderNotification): Promise<void
   }
 }
 
-/** Admin notification of a new order (same single swap point). */
+/** Admin notification of a PAID order (same single swap point). */
 export async function notifyAdminOfOrder(notification: OrderNotification, adminEmail: string): Promise<void> {
   const config = getResendConfig();
   if (!config) {
-    console.info(`[notifyOrder] admin email disabled. New order ${notification.orderNumber} (₹${notification.totalPaise / 100}).`);
+    console.info(`[notifyOrder] admin email disabled. Paid order ${notification.orderNumber} (${formatPaise(notification.totalPaise)}).`);
     return;
   }
   try {
+    const split =
+      notification.paymentMethod === "COD" && notification.balanceDuePaise != null && notification.balanceDuePaise > 0
+        ? ` — advance ${formatPaise(notification.paidNowPaise ?? 0)} received, ${formatPaise(notification.balanceDuePaise)} to collect on delivery`
+        : "";
     await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: config.from,
         to: adminEmail,
-        subject: `New order ${notification.orderNumber}`,
-        text: `New order ${notification.orderNumber}: ${notification.itemCount} item(s), total ₹${(notification.totalPaise / 100).toLocaleString("en-IN")}, ${notification.paymentMethod}.`,
+        subject: `New paid order ${notification.orderNumber}`,
+        text: `New PAID order ${notification.orderNumber}: ${notification.itemCount} item(s), total ${formatPaise(notification.totalPaise)}, ${notification.paymentMethod}${split}.`,
       }),
     });
   } catch (e) {

@@ -55,6 +55,8 @@ export const productInput = z
     isNew: z.boolean().default(false),
     seoTitle: z.string().trim().max(200).optional().or(z.literal("")),
     seoDescription: z.string().trim().max(320).optional().or(z.literal("")),
+    seoNoindex: z.boolean().optional(),
+    ogImage: z.string().trim().max(2048).optional().or(z.literal("")),
     variants: z.array(productVariantInput).min(1, "At least one variant with a price is required").max(24),
     images: z.array(productImageInput).max(10).default([]),
   })
@@ -103,6 +105,10 @@ export const collectionInput = z
       .or(z.literal("")),
     sortOrder: z.coerce.number().int().min(0).max(999).default(0),
     isActive: z.boolean().default(true),
+    seoTitle: z.string().trim().max(200).optional().or(z.literal("")),
+    seoDescription: z.string().trim().max(320).optional().or(z.literal("")),
+    seoNoindex: z.boolean().optional(),
+    ogImage: z.string().trim().max(2048).optional().or(z.literal("")),
   })
   .strict();
 

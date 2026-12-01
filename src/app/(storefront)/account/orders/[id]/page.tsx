@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 import { getOrderById } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
-import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/orders-status";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
   const { order, items, events } = withRelations;
 
   const address = order.shippingAddress;
+  const needsPayment = order.status === "PENDING_PAYMENT" && order.paymentStatus === "PENDING";
 
   return (
     <div className="space-y-6">
@@ -32,16 +33,36 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
         <div>
           <h2 className="font-display text-xl font-semibold">{order.orderNumber}</h2>
           <p className="text-xs text-muted-foreground">
-            {order.createdAt.toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery" : "Online payment"}
+            {order.createdAt.toLocaleString("en-IN")} · {order.paymentMethod === "COD" ? "Cash on Delivery (advance online)" : "Online payment"}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant={order.status === "CANCELLED" ? "destructive" : order.status === "DELIVERED" ? "success" : "secondary"}>
             {ORDER_STATUS_LABELS[order.status]}
           </Badge>
-          <Badge variant={order.paymentStatus === "PAID" ? "success" : "secondary"}>{order.paymentStatus}</Badge>
+          <Badge variant={order.paymentStatus === "PAID" ? "success" : order.paymentStatus === "PARTIALLY_PAID" ? "warning" : "secondary"}>
+            {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+          </Badge>
         </div>
       </div>
+
+      {needsPayment && (
+        <Card className="border-terracotta/40">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
+            <div className="min-w-0">
+              <p className="font-medium">Payment pending</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {order.paymentMethod === "COD"
+                  ? `Pay the advance ${formatPaise(order.advancePaise ?? order.totalPaise)} to confirm this order — ${formatPaise(order.balanceDuePaise ?? 0)} is collected on delivery.`
+                  : "Complete the payment to confirm this order."}
+              </p>
+            </div>
+            <Button asChild>
+              <Link href={`/order/${order.orderNumber}`}>Retry payment</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="space-y-4 p-6">
@@ -62,6 +83,12 @@ export default async function AccountOrderDetailPage({ params }: { params: Param
             {order.discountPaise > 0 && <div className="flex justify-between text-emerald-700"><dt>Discount</dt><dd>−{formatPaise(order.discountPaise)}</dd></div>}
             <div className="flex justify-between"><dt className="text-muted-foreground">Shipping</dt><dd>{order.shippingPaise === 0 ? "Free" : formatPaise(order.shippingPaise)}</dd></div>
             <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatPaise(order.totalPaise)}</dd></div>
+            {order.paymentMethod === "COD" && (order.paymentStatus === "PARTIALLY_PAID" || order.paymentStatus === "PENDING") && (
+              <>
+                <div className="flex justify-between text-emerald-700"><dt>Advance paid online</dt><dd>{formatPaise(order.advancePaise ?? 0)}</dd></div>
+                <div className="flex justify-between font-medium"><dt>Pay on delivery</dt><dd>{formatPaise(order.balanceDuePaise ?? 0)}</dd></div>
+              </>
+            )}
           </dl>
         </CardContent>
       </Card>

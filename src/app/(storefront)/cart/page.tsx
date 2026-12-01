@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DeliverToPincode } from "@/components/storefront/deliver-to-pincode";
 import { useCart } from "@/hooks/use-cart";
 import { cartSubtotalPaise } from "@/lib/cart-store";
 import { formatPaise } from "@/lib/money";
+import { useRememberedPincode } from "@/lib/delivery-pincode";
 
 type Estimate = {
   pincode: string;
@@ -37,7 +39,10 @@ type Estimate = {
 export default function CartPage() {
   const { lines, hydrated, setQuantity, remove } = useCart();
   const localSubtotal = cartSubtotalPaise(lines);
-  const [pincode, setPincode] = React.useState("");
+  // Remembered delivery pincode (asked once — Fix request 2 §4). Reactive:
+  // changing it on any page updates every estimate.
+  const rememberedPincode = useRememberedPincode();
+  const pincode = rememberedPincode ?? "";
   const [couponCode, setCouponCode] = React.useState("");
   const [estimate, setEstimate] = React.useState<Estimate | null>(null);
   const [estimating, setEstimating] = React.useState(false);
@@ -185,18 +190,10 @@ export default function CartPage() {
 
             <div className="mt-4 space-y-3">
               <div className="space-y-1.5">
-                <label htmlFor="cart-pincode" className="text-sm font-medium">
-                  Pincode (for shipping estimate)
-                </label>
-                <Input
-                  id="cart-pincode"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
-                  placeholder="221401"
-                  className="h-10"
-                />
+                <DeliverToPincode />
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Remembered for the product pages and checkout — you only enter it once.
+                </p>
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="cart-coupon" className="text-sm font-medium">

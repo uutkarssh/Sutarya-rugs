@@ -53,10 +53,16 @@ export default async function InvoicePage({ params }: { params: Params }) {
         <div>
           <h3 className="font-semibold">Payment</h3>
           <p className="text-muted-foreground">
-            {order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online payment)"}<br />
+            {order.paymentMethod === "COD" ? "Cash on Delivery (advance online)" : "UPI (online payment)"}<br />
             Status: {order.paymentStatus}
             {payments[0]?.utr ? ` · UTR ${payments[0].utr}` : ""}
           </p>
+          {order.paymentStatus === "PARTIALLY_PAID" && (
+            <p className="mt-1 text-muted-foreground">
+              Advance received: {formatPaise(order.advancePaise ?? 0)}<br />
+              Balance on delivery: {formatPaise(order.balanceDuePaise ?? 0)}
+            </p>
+          )}
         </div>
       </div>
 
@@ -89,6 +95,12 @@ export default async function InvoicePage({ params }: { params: Params }) {
         {order.discountPaise > 0 && <div className="flex justify-between"><dt className="text-muted-foreground">Discount</dt><dd>−{formatPaise(order.discountPaise)}</dd></div>}
         <div className="flex justify-between"><dt className="text-muted-foreground">Shipping</dt><dd>{formatPaise(order.shippingPaise)}</dd></div>
         <div className="flex justify-between border-t border-border pt-1 text-base font-semibold"><dt>Total</dt><dd>{formatPaise(order.totalPaise)}</dd></div>
+        {order.paymentStatus === "PARTIALLY_PAID" && (
+          <>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Advance received</dt><dd>{formatPaise(order.advancePaise ?? 0)}</dd></div>
+            <div className="flex justify-between font-semibold"><dt>Balance — COLLECT ON DELIVERY</dt><dd>{formatPaise(order.balanceDuePaise ?? 0)}</dd></div>
+          </>
+        )}
       </dl>
 
       <p className="mt-8 text-xs text-muted-foreground">

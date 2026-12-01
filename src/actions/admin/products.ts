@@ -1,12 +1,14 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { ID, Query } from "node-appwrite";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { findRow, getRow, listRows, runTransaction, T, updateRow, ROW_ID_PATTERN } from "@/lib/appwrite/tables";
 import { mapCollection, mapImage, mapProduct, mapVariant } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
+import { recordSlugRedirect } from "@/lib/slug-redirects";
+import { CATALOG_CACHE_TAG } from "@/lib/catalog-data";
 import { slugify, uniqueSlug } from "@/lib/slug";
 import { productInput } from "@/lib/validation/product";
 
@@ -15,6 +17,7 @@ export type ActionResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 function revalidateCatalogue(slug?: string, collectionSlug?: string) {
+  updateTag(CATALOG_CACHE_TAG); // unstable_cache catalog readers
   revalidatePath("/");
   revalidatePath("/collections");
   revalidatePath("/search");
@@ -80,6 +83,8 @@ export async function createProduct(payload: unknown): Promise<ActionResult> {
       isNew: data.isNew,
       seoTitle: data.seoTitle || null,
       seoDescription: data.seoDescription || null,
+      seoNoindex: data.seoNoindex ?? false,
+      ogImage: data.ogImage || null,
       archivedAt: null,
     });
     await tx.createMany(
@@ -180,6 +185,8 @@ export async function updateProduct(id: string, payload: unknown): Promise<Actio
       isNew: data.isNew,
       seoTitle: data.seoTitle || null,
       seoDescription: data.seoDescription || null,
+      seoNoindex: data.seoNoindex ?? false,
+      ogImage: data.ogImage || null,
       archivedAt: null,
     });
 
@@ -247,7 +254,10 @@ export async function updateProduct(id: string, payload: unknown): Promise<Actio
     },
   });
   revalidateCatalogue(desiredSlug, collectionSlug);
-  if (existing.slug !== desiredSlug) revalidatePath(`/products/${existing.slug}`);
+  if (existing.slug !== desiredSlug) {
+    revalidatePath(`/products/${existing.slug}`);
+    await recordSlugRedirect(existing.slug, "PRODUCT", desiredSlug);
+  }
 
   return { ok: true, id, slug: desiredSlug };
 }
@@ -362,6 +372,8 @@ export async function duplicateProduct(id: string): Promise<ActionResult> {
       isNew: false,
       seoTitle: source.seoTitle,
       seoDescription: source.seoDescription,
+      seoNoindex: source.seoNoindex,
+      ogImage: source.ogImage,
       archivedAt: null,
     });
     await tx.createMany(

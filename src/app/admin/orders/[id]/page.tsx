@@ -6,7 +6,8 @@ import { Printer } from "lucide-react";
 import { getOrderById } from "@/lib/orders-data";
 import { getRow, T } from "@/lib/appwrite/tables";
 import { mapProfile } from "@/lib/appwrite/models";
-import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { isAbandonedCheckout, ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { releaseOrderStock } from "@/lib/orders-reservations";
 import { formatPaise } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,13 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
     events: withRelations.events,
     payments: [...withRelations.payments].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
   };
+
+  // Lazy expiry for THIS order (if its window passed) so the detail view is
+  // always honest about whether stock is still held.
+  await releaseOrderStock(order).catch(() => {});
+
+  const abandoned = isAbandonedCheckout(order);
+
   const profileRow = order.profileId ? await getRow(T.profiles, order.profileId) : null;
   const profile = profileRow ? mapProfile(profileRow) : null;
 
@@ -41,6 +49,12 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
 
   return (
     <div className="space-y-6">
+      {abandoned && (
+        <p className="rounded-card border border-amber-300/60 bg-amber-50 p-4 text-sm font-medium leading-relaxed text-amber-900">
+          Abandoned checkout — this was never paid, so it is not an order. Read-only: use the contact details below to
+          follow up. Its stock reservation was released automatically.
+        </p>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-semibold">{order.orderNumber}</h1>
@@ -51,7 +65,17 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
             <Badge variant={order.status === "CANCELLED" ? "destructive" : order.status === "DELIVERED" ? "success" : "secondary"}>
               {ORDER_STATUS_LABELS[order.status]}
             </Badge>
-            <Badge variant={order.paymentStatus === "PAID" ? "success" : order.paymentStatus === "FAILED" ? "destructive" : "secondary"}>
+            <Badge
+              variant={
+                order.paymentStatus === "PAID"
+                  ? "success"
+                  : order.paymentStatus === "PARTIALLY_PAID"
+                    ? "warning"
+                    : order.paymentStatus === "FAILED" || order.paymentStatus === "REFUNDED"
+                      ? "destructive"
+                      : "secondary"
+              }
+            >
               Payment: {order.paymentStatus}
             </Badge>
           </div>
@@ -94,6 +118,13 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
                 )}
                 <div className="flex justify-between"><dt className="text-muted-foreground">Shipping</dt><dd>{order.shippingPaise === 0 ? "Free" : formatPaise(order.shippingPaise)}</dd></div>
                 <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatPaise(order.totalPaise)}</dd></div>
+                {order.paymentStatus === "PARTIALLY_PAID" && (
+                  <>
+                    <Separator />
+                    <div className="flex justify-between text-emerald-700"><dt>Advance received online</dt><dd>{formatPaise(order.advancePaise ?? 0)}</dd></div>
+                    <div className="flex justify-between font-semibold text-amber-700"><dt>Balance — collect on delivery</dt><dd>{formatPaise(order.balanceDuePaise ?? 0)}</dd></div>
+                  </>
+                )}
               </dl>
             </CardContent>
           </Card>
@@ -146,6 +177,9 @@ export default async function AdminOrderDetailPage({ params }: { params: Params 
             courierName={order.courierName ?? ""}
             trackingNumber={order.trackingNumber ?? ""}
             notes={order.notes ?? ""}
+            advancePaise={order.advancePaise}
+            balanceDuePaise={order.balanceDuePaise}
+            readOnly={abandoned}
           />
 
           <Card>

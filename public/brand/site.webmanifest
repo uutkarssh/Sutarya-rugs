@@ -1,0 +1,13 @@
+{
+  "name": "Sutarya Rugs",
+  "short_name": "Sutarya",
+  "description": "Handwoven rugs and handicrafts from Bhadohi, Uttar Pradesh, India.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#EFEDE8",
+  "theme_color": "#BA5936",
+  "icons": [
+    { "src": "/brand/favicon-48.png", "sizes": "48x48", "type": "image/png" },
+    { "src": "/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

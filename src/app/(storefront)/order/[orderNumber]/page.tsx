@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 
 import { getOrderByNumber } from "@/lib/orders-data";
 import { getSessionUser } from "@/lib/auth/session";
-import { ORDER_STATUS_LABELS } from "@/lib/orders-status";
+import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/lib/orders-status";
+import { releaseOrderStock } from "@/lib/orders-reservations";
 import { formatPaise } from "@/lib/money";
 import { UpiPaymentPanel } from "@/components/storefront/upi-payment-panel";
 import { Badge } from "@/components/ui/badge";
@@ -29,9 +30,15 @@ export default async function OrderConfirmationPage({ params }: { params: Params
 
   const withRelations = await getOrderByNumber(orderNumber);
   if (!withRelations) notFound();
-  const { order, items, payments } = withRelations;
 
-  // Latest open payment session for the live UPI panel.
+  // Lazy stock-reservation expiry for this order (honest retry state), then
+  // re-read so the panel reflects whether stock is still held.
+  await releaseOrderStock(withRelations.order).catch(() => {});
+  const fresh = await getOrderByNumber(orderNumber);
+  const { order, items, payments } = fresh ?? withRelations;
+  const stockReleased = order.stockReleasedAt !== null;
+
+  // Latest open payment session for the live payment panel.
   const latestOpenPayment = [...payments]
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .find((p) => p.famOrderId !== null) ?? null;
@@ -65,32 +72,43 @@ export default async function OrderConfirmationPage({ params }: { params: Params
           {order.status === "CONFIRMED" || order.status === "PENDING_PAYMENT" ? "Thank you!" : "Order"}
         </p>
         <h1 className="mt-2 font-display text-title font-medium tracking-tight sm:text-display">{orderNumber}</h1>
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           {order.paymentStatus === "PAID"
             ? "Payment received — your order is confirmed."
-            : order.paymentMethod === "COD"
-              ? "Pay the courier when your order arrives."
-              : "Payment is pending. Complete it from the panel below — the status updates automatically once the bank confirms your UPI transfer."}
+            : order.paymentStatus === "PARTIALLY_PAID"
+              ? `Advance received — your order is confirmed. Pay ${formatPaise(order.balanceDuePaise ?? 0)} to the courier on delivery.`
+              : order.status === "CANCELLED"
+                ? "This order was cancelled."
+                : order.paymentMethod === "COD"
+                  ? "Pay the advance below to confirm your order — the balance is collected on delivery. The status updates automatically once the bank confirms your UPI transfer."
+                  : "Payment is pending. Complete it from the panel below — the status updates automatically once the bank confirms your UPI transfer."}
         </p>
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Badge variant={order.status === "CANCELLED" ? "destructive" : "success"}>
             {ORDER_STATUS_LABELS[order.status]}
           </Badge>
           <Badge variant="secondary">
-            {order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI (online)"}
+            {order.paymentMethod === "COD" ? "Cash on Delivery (advance online)" : "UPI (online)"}
           </Badge>
+          {order.paymentStatus !== "PENDING" && (
+            <Badge variant={order.paymentStatus === "PAID" ? "success" : order.paymentStatus === "PARTIALLY_PAID" ? "warning" : "secondary"}>
+              {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+            </Badge>
+          )}
         </div>
       </div>
 
       <div className="mt-6">
-        {order.paymentMethod === "UPI" &&
-          order.paymentStatus === "PENDING" &&
+        {order.paymentStatus === "PENDING" &&
           order.status === "PENDING_PAYMENT" &&
           latestOpenPayment?.famOrderId && (
             <UpiPaymentPanel
               orderNumber={orderNumber}
               famOrderId={latestOpenPayment.famOrderId}
               hostedCheckoutUrl={`https://famgateway.in/pay.php?order_id=${encodeURIComponent(latestOpenPayment.famOrderId)}`}
+              amountPaise={order.paymentMethod === "COD" ? (order.advancePaise ?? order.totalPaise) : order.totalPaise}
+              isAdvance={order.paymentMethod === "COD"}
+              stockReleased={stockReleased}
             />
           )}
       </div>
@@ -116,6 +134,13 @@ export default async function OrderConfirmationPage({ params }: { params: Params
               <div className="flex justify-between"><dt className="text-muted-foreground">Shipping</dt><dd>{order.shippingPaise === 0 ? "Free" : formatPaise(order.shippingPaise)}</dd></div>
               <Separator />
               <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatPaise(order.totalPaise)}</dd></div>
+              {order.paymentMethod === "COD" && (order.paymentStatus === "PARTIALLY_PAID" || order.paymentStatus === "PENDING") && (
+                <>
+                  <Separator />
+                  <div className="flex justify-between text-emerald-700"><dt>Pay now (advance)</dt><dd>{formatPaise(order.advancePaise ?? 0)}</dd></div>
+                  <div className="flex justify-between font-medium"><dt>Pay on delivery</dt><dd>{formatPaise(order.balanceDuePaise ?? 0)}</dd></div>
+                </>
+              )}
             </dl>
           </CardContent>
         </Card>

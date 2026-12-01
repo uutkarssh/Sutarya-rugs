@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/providers";
 import { ZoomGuard } from "@/components/providers/zoom-guard";
+import { SITE_NAME } from "@/lib/constants";
+import { siteUrl } from "@/lib/site";
 import "./globals.css";
 
 // Body font — Inter (spec Section E).
@@ -20,26 +22,48 @@ const jakarta = Plus_Jakarta_Sans({
   display: "swap",
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://sutaryarugs.in";
-
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Sutarya Rugs — Handwoven Rugs & Handicrafts from Bhadohi",
-    template: "%s · Sutarya Rugs",
+    default: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi",
+    template: "%s | Sutarya Rugs",
   },
   description:
-    "Handwoven and hand-knotted rugs, kilims, jute rugs and handicrafts, woven by artisan families in Bhadohi, Uttar Pradesh. Free shipping across India.",
-  keywords: ["handwoven rugs", "Bhadohi rugs", "kilim", "jute rugs", "Indian handicrafts"],
+    "Sutarya Rugs is a handwoven rug and handicraft brand based in Bhadohi, Uttar Pradesh, India. Hand-knotted rugs, kilims, jute weaves and crafts from weaver families — free shipping across India.",
+  keywords: ["Sutarya Rugs", "Sutarya Rugs Bhadohi", "handwoven rugs", "Bhadohi rugs", "hand-knotted carpets", "kilim", "jute rugs", "Indian handicrafts"],
+  applicationName: SITE_NAME,
+  alternates: {
+    canonical: "/",
+    languages: {
+      "en-IN": siteUrl,
+      "x-default": siteUrl,
+    },
+  },
   openGraph: {
     type: "website",
     siteName: "Sutarya Rugs",
-    title: "Sutarya Rugs — Handwoven in Bhadohi",
-    description: "Handwoven rugs, kilims, jute rugs and handicrafts from Bhadohi, Uttar Pradesh.",
-    images: [{ url: "/brand/og-default.png", width: 1200, height: 630, alt: "Sutarya Rugs" }],
+    title: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi",
+    description: "Handwoven rugs, kilims, jute rugs and handicrafts from weaver families in Bhadohi, Uttar Pradesh.",
+    url: siteUrl,
+    locale: "en_IN",
+    images: [{ url: "/brand/og-default.png", width: 1200, height: 630, alt: "Sutarya Rugs — handwoven in Bhadohi" }],
   },
-  twitter: { card: "summary_large_image" },
-  icons: { icon: "/brand/favicon.svg" },
+  twitter: {
+    card: "summary_large_image",
+    title: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi",
+    description: "Handwoven rugs and handicrafts from weaver families in Bhadohi, Uttar Pradesh.",
+    images: ["/brand/og-default.png"],
+  },
+  icons: {
+    icon: [
+      { url: "/brand/favicon.svg", type: "image/svg+xml" },
+      { url: "/brand/favicon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/favicon-16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180" }],
+  },
+  manifest: "/brand/site.webmanifest",
 };
 
 // Zoom disabled across the entire app (public site AND admin) — an explicit
@@ -59,7 +83,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en-IN" suppressHydrationWarning>
       <body className={`${inter.variable} ${jakarta.variable} antialiased`}>
         <ZoomGuard />
         {children}

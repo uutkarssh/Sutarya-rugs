@@ -8,6 +8,7 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { createRow, deleteRow, findRow, getRow, T, updateRow } from "@/lib/appwrite/tables";
 import { mapBlogPost, mapSitePage } from "@/lib/appwrite/models";
 import { writeAudit } from "@/lib/audit";
+import { recordSlugRedirect } from "@/lib/slug-redirects";
 import { slugify } from "@/lib/slug";
 import type { ActionResult } from "@/actions/admin/products";
 
@@ -23,6 +24,8 @@ const postInput = z
     published: z.boolean().default(false),
     seoTitle: z.string().trim().max(200).optional().or(z.literal("")),
     seoDescription: z.string().trim().max(320).optional().or(z.literal("")),
+    seoNoindex: z.boolean().optional(),
+    ogImage: z.string().trim().max(2048).optional().or(z.literal("")),
   })
   .strict();
 
@@ -34,6 +37,8 @@ const pageInput = z
     published: z.boolean().default(true),
     seoTitle: z.string().trim().max(200).optional().or(z.literal("")),
     seoDescription: z.string().trim().max(320).optional().or(z.literal("")),
+    seoNoindex: z.boolean().optional(),
+    ogImage: z.string().trim().max(2048).optional().or(z.literal("")),
   })
   .strict();
 
@@ -74,6 +79,8 @@ export async function saveBlogPost(id: string | null, payload: unknown): Promise
     publishedAt: d.published ? (existing?.publishedAt ?? new Date()).toISOString() : null,
     seoTitle: d.seoTitle || null,
     seoDescription: d.seoDescription || null,
+    seoNoindex: d.seoNoindex ?? false,
+    ogImage: d.ogImage || null,
   };
 
   const postId = existing ? existing.id : ID.unique();
@@ -90,6 +97,9 @@ export async function saveBlogPost(id: string | null, payload: unknown): Promise
     entityId: postId,
     diff: { title: d.title, published: d.published },
   });
+  if (existing && existing.slug !== desiredSlug) {
+    await recordSlugRedirect(existing.slug, "POST", desiredSlug);
+  }
   revalidateContent(desiredSlug, "blog");
   revalidatePath("/admin/blog");
   return { ok: true, id: postId };
@@ -137,6 +147,8 @@ export async function saveSitePage(id: string | null, payload: unknown): Promise
     published: d.published,
     seoTitle: d.seoTitle || null,
     seoDescription: d.seoDescription || null,
+    seoNoindex: d.seoNoindex ?? false,
+    ogImage: d.ogImage || null,
   };
 
   const pageId = existing ? existing.id : ID.unique();
@@ -153,6 +165,9 @@ export async function saveSitePage(id: string | null, payload: unknown): Promise
     entityId: pageId,
     diff: { title: d.title, published: d.published },
   });
+  if (existing && existing.slug !== desiredSlug) {
+    await recordSlugRedirect(existing.slug, "PAGE", desiredSlug);
+  }
   revalidateContent(desiredSlug, "pages");
   revalidatePath("/admin/pages");
   return { ok: true, id: pageId };

@@ -12,6 +12,8 @@ export type SessionUser = {
   email: string;
   name: string | null;
   phone: string | null;
+  /** Remembered delivery pincode (asked once — Fix request 2 §4). */
+  defaultPincode: string | null;
   role: "CUSTOMER" | "ADMIN";
 };
 
@@ -39,6 +41,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
       email: profile.email,
       name: profile.name,
       phone: profile.phone,
+      defaultPincode: profile.defaultPincode,
       role: profile.role,
     };
   } catch {

@@ -118,6 +118,13 @@ export const DEFAULT_SETTINGS = {
   freeShippingThresholdPaise: 499900,
   codEnabled: true,
   codMaxOrderPaise: 5000000,
+  /** COD advance collected online at checkout (percent of total, Fix request 2 §3). */
+  codAdvancePercent: 40,
+  /** Default COD advance refund policy (admin-configurable). */
+  codRefundPolicyText:
+    "Cancel before dispatch and 100% of your advance is refunded to the original UPI account within 7 working days. After dispatch, the balance amount is refunded per our return policy.",
+  /** Empty list = every valid Indian pincode is COD-serviceable. */
+  codServiceablePincodes: [] as string[],
   lowStockThreshold: 3,
   supportEmail: "step.tech.h@gmail.com",
   supportPhone: "+91 90000 00000",

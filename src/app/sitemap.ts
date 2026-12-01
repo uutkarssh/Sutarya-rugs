@@ -20,6 +20,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       (await listRows(T.blogPosts, [Query.equal("published", true)])).map(mapBlogPost)),
   ]);
 
+  // noindex-ed entities stay OUT of the sitemap (Fix request 2 §6.3).
+  const indexableProducts = products.filter((p) => !(p as { seoNoindex?: boolean }).seoNoindex);
+  const indexablePages = pages.filter((p) => !(p as { seoNoindex?: boolean }).seoNoindex);
+  const indexablePosts = posts.filter((p) => !(p as { seoNoindex?: boolean }).seoNoindex);
+
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: siteUrl, changeFrequency: "daily", priority: 1 },
     { url: `${siteUrl}/collections`, changeFrequency: "weekly", priority: 0.9 },
@@ -37,19 +42,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly" as const,
       priority: 0.8,
     })),
-    ...products.map((p) => ({
+    ...indexableProducts.map((p) => ({
       url: `${siteUrl}/products/${p.slug}`,
       lastModified: p.updatedAt,
       changeFrequency: "weekly" as const,
       priority: 0.7,
     })),
-    ...pages.map((p) => ({
+    ...indexablePages.map((p) => ({
       url: `${siteUrl}/pages/${p.slug}`,
       lastModified: p.updatedAt,
       changeFrequency: "monthly" as const,
       priority: 0.3,
     })),
-    ...posts.map((p) => ({
+    ...indexablePosts.map((p) => ({
       url: `${siteUrl}/blog/${p.slug}`,
       lastModified: p.updatedAt,
       changeFrequency: "monthly" as const,

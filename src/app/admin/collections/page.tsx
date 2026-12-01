@@ -31,6 +31,10 @@ export default async function AdminCollectionsPage() {
     sortOrder: c.sortOrder,
     isActive: c.isActive,
     productCount: products.filter((p) => p.collectionId === c.id).length,
+    seoTitle: c.seoTitle ?? "",
+    seoDescription: c.seoDescription ?? "",
+    seoNoindex: c.seoNoindex,
+    ogImage: c.ogImage ?? "",
   }));
 
   return <CollectionManager rows={rows} />;

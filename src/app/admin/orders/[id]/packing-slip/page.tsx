@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { getOrderById } from "@/lib/orders-data";
 import { getStoreSettings } from "@/lib/settings";
+import { formatPaise } from "@/lib/money";
 import { requireAdmin } from "@/lib/auth/require-admin";
 
 export const metadata: Metadata = { title: "Packing slip", robots: { index: false } };
@@ -33,9 +34,20 @@ export default async function PackingSlipPage({ params }: { params: Params }) {
         <div className="text-right">
           <p className="font-semibold">{order.orderNumber}</p>
           <p className="text-muted-foreground">{new Date(order.createdAt).toLocaleDateString("en-IN")}</p>
-          <p className="text-muted-foreground">{order.paymentMethod === "COD" ? "CASH ON DELIVERY — collect payment" : "Prepaid"}</p>
+          <p className="text-muted-foreground">{order.paymentMethod === "COD" ? "CASH ON DELIVERY" : "Prepaid"}</p>
         </div>
       </div>
+
+      {order.paymentMethod === "COD" && order.paymentStatus === "PARTIALLY_PAID" && (
+        <p className="mt-4 rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-center text-base font-bold tracking-wide text-amber-900 print:border-2">
+          COLLECT {formatPaise(order.balanceDuePaise ?? 0)} ON DELIVERY (advance {formatPaise(order.advancePaise ?? 0)} already paid)
+        </p>
+      )}
+      {order.paymentMethod === "COD" && order.paymentStatus === "PENDING" && (
+        <p className="mt-4 rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-center text-base font-bold tracking-wide text-amber-900">
+          COLLECT {formatPaise(order.totalPaise)} ON DELIVERY (legacy COD — nothing paid online)
+        </p>
+      )}
 
       <div className="mt-6 rounded-xl border-2 border-dashed border-border p-4">
         <h3 className="font-semibold">Ship to</h3>

@@ -11,11 +11,16 @@ import { getSessionUser } from "@/lib/auth/session";
 import { DEFAULT_SITE_URL } from "@/lib/constants";
 import { retryPaymentSchema } from "@/lib/validation/checkout";
 import { clientIpFromHeaders, rateLimit } from "@/lib/rate-limit";
+import { releaseOrderStock, reserveStockForRetry } from "@/lib/orders-reservations";
 
 /**
  * POST /api/checkout/retry — creates a FRESH FamGateway session for an
- * existing unpaid UPI order (sessions expire after a short window) and
- * redirects the customer to the hosted checkout again.
+ * existing unpaid order (UPI full payment or COD advance) and redirects the
+ * customer to the hosted checkout again.
+ *
+ * Stock handling (Fix request 2 §2): if the 15-minute reservation expired
+ * and was released, the stock is re-reserved first (availability re-checked,
+ * never overselling). If the reservation is still held, the window extends.
  *
  * Access control mirrors the order page (spec Section K.7): the
  * recent-orders httpOnly cookie (this browser placed the order) or
@@ -52,20 +57,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Please verify this order first (track it with your email)." }, { status: 403 });
   }
 
-  // Only unpaid UPI orders in a pre-fulfilment state can be retried.
-  if (order.paymentMethod !== "UPI" || order.paymentStatus === "PAID" || order.status !== "PENDING_PAYMENT") {
+  // Only unpaid orders in the pre-payment state can be retried (UPI full
+  // payment or COD advance alike — Fix request 2 §2/§3).
+  if (order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID" || order.status !== "PENDING_PAYMENT") {
     return NextResponse.json({ error: "This order does not need a payment retry." }, { status: 409 });
   }
   if (!isFamGatewayConfigured()) {
     return NextResponse.json({ error: "Online payment is not available right now." }, { status: 503 });
   }
 
+  // Lazy expiry: if this order's reservation window has passed, release the
+  // stock now (so the numbers are honest)…
+  await releaseOrderStock(order);
+
+  // …then re-reserve for the retry (fails cleanly if the pieces sold out).
+  const freshRow = await findRow(T.orders, [Query.equal("orderNumber", orderNumber)]);
+  const fresh = freshRow ? mapOrder(freshRow) : order;
+  const reserve = await reserveStockForRetry(fresh);
+  if (!reserve.ok) {
+    return NextResponse.json({ error: reserve.error }, { status: 409 });
+  }
+
+  // Amount: the COD advance, or the full total for UPI.
+  const payableNowPaise = order.paymentMethod === "COD" ? (order.advancePaise ?? order.totalPaise) : order.totalPaise;
+
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).replace(/\/$/, "");
   const paymentRowId = crypto.randomUUID().replace(/-/g, "");
   let session;
   try {
     session = await createFamPaymentSession({
-      amountPaise: order.totalPaise,
+      amountPaise: payableNowPaise,
       customerName: order.shippingAddress.name,
       customerEmail: order.email,
       customerPhone: order.phone,
@@ -85,7 +106,7 @@ export async function POST(request: NextRequest) {
       famOrderId: session.famOrderId,
       utr: null,
       senderName: null,
-      amountPaise: order.totalPaise,
+      amountPaise: payableNowPaise,
       status: "CREATED",
       rawPayload: null,
     });

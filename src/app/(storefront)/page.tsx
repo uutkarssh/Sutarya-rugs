@@ -8,6 +8,7 @@ import { CollectionTile } from "@/components/storefront/collection-tile";
 import { ProductCard } from "@/components/storefront/product-card";
 import { SectionHeading } from "@/components/storefront/section-heading";
 import { getCollections, getLatestBlogPosts, listCatalogProducts } from "@/lib/catalog-data";
+import { getStoreSettings } from "@/lib/settings";
 import { SITE_NAME } from "@/lib/constants";
 import { siteUrl } from "@/lib/site";
 
@@ -17,37 +18,67 @@ export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: "Sutarya Rugs — Handwoven Rugs & Handicrafts from Bhadohi",
+    // Exact requested home title; absolute so the template never appends.
+    title: { absolute: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi" },
     description:
-      "Handwoven and hand-knotted rugs, kilims, jute rugs and handicrafts from weaver families in Bhadohi, Uttar Pradesh. Free shipping across India.",
+      "Sutarya Rugs is a handwoven rug and handicraft brand based in Bhadohi, Uttar Pradesh, India. Hand-knotted rugs, kilims and jute weaves from weaver families — free shipping across India.",
     alternates: { canonical: "/" },
+    openGraph: {
+      title: "Sutarya Rugs | Handwoven Rugs & Handicrafts from Bhadohi",
+      description: "Handwoven rugs, kilims and handicrafts from weaver families in Bhadohi, Uttar Pradesh.",
+      url: "/",
+    },
   };
 }
 
 export default async function HomePage() {
-  const [collections, allProducts, posts] = await Promise.all([
+  const [collections, allProducts, posts, settings] = await Promise.all([
     getCollections(),
     listCatalogProducts(),
     getLatestBlogPosts(3),
+    getStoreSettings(),
   ]);
 
   const featured = allProducts.filter((p) => p.badge === "Bestseller" || p.badge === "Handwoven").slice(0, 4);
   const featuredFallback = featured.length >= 4 ? featured : allProducts.slice(0, 4);
   const newArrivals = [...allProducts].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
 
-  const organizationJsonLd = {
+  // Structured data (Fix request 2 §6.2): Organization + LocalBusiness/Store
+  // + WebSite, all admin-configurable via settings (contact, socials).
+  const storeData = {
     "@context": "https://schema.org",
-    "@type": "Organization",
+    "@type": "Store",
+    "@id": `${siteUrl}#store`,
     name: SITE_NAME,
+    alternateName: "Sutarya Rugs Bhadohi",
     url: siteUrl,
     logo: `${siteUrl}/brand/og-default.png`,
-    description: "Handwoven rugs, kilims, jute rugs and handicrafts from Bhadohi, Uttar Pradesh, India.",
+    image: [`${siteUrl}/craft/workshop-weavers.jpg`, `${siteUrl}/craft/hands-weaving.jpg`],
+    description: "Handwoven rugs, kilims, jute rugs and handicrafts from weaver families in Bhadohi, Uttar Pradesh, India.",
     address: {
       "@type": "PostalAddress",
       addressLocality: "Bhadohi",
       addressRegion: "Uttar Pradesh",
       addressCountry: "IN",
     },
+    areaServed: { "@type": "Country", name: "India" },
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer service",
+      email: settings.store.email,
+      telephone: settings.store.phone,
+      availableLanguage: ["en", "hi"],
+    },
+    sameAs: settings.social.sameAs.filter((u) => /^https:\/\//.test(u)),
+  };
+  const websiteData = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": `${siteUrl}#website`,
+    name: "Sutarya Rugs",
+    alternateName: "Sutarya Rugs Bhadohi",
+    url: siteUrl,
+    publisher: { "@id": `${siteUrl}#store` },
   };
 
   return (
@@ -55,7 +86,12 @@ export default async function HomePage() {
       <script
         type="application/ld+json"
         // Static, server-generated JSON-LD — no user input.
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(storeData) }}
+      />
+      <script
+        type="application/ld+json"
+        // Static, server-generated JSON-LD — no user input.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteData) }}
       />
 
       {/* Hero */}
@@ -66,7 +102,7 @@ export default async function HomePage() {
               Bhadohi · Uttar Pradesh
             </p>
             <h1 className="font-display text-hero font-medium leading-[1.05] tracking-tight">
-              Rugs woven by hand, the slow way.
+              Sutarya Rugs — woven by hand, the slow way.
             </h1>
             <p className="max-w-md text-base leading-relaxed text-muted-foreground">
               Hand-knotted rugs, kilims and jute weaves from weaver families of the Bhadohi

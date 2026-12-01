@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { CustomerSignOutButton } from "@/components/auth/sign-out-button";
+import { GuestAddressMerge } from "@/components/storefront/guest-address-merge";
 import { getSessionUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Account", robots: { index: false } };
@@ -22,6 +23,9 @@ export default async function AccountLayout({ children }: { children: React.Reac
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-12">
+      {/* Merge the guest device's remembered address into the account's
+          address book, once, on first signed-in visit (Fix request 2 §4). */}
+      <GuestAddressMerge enabled />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-display text-title font-medium tracking-tight sm:text-display">Your account</h1>

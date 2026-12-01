@@ -60,6 +60,7 @@ export type Profile = {
   email: string;
   name: string | null;
   phone: string | null;
+  defaultPincode: string | null;
   role: "CUSTOMER" | "ADMIN";
   createdAt: Date;
   updatedAt: Date;
@@ -71,6 +72,7 @@ export function mapProfile(r: TableRow): Profile {
     email: str(r.email),
     name: nstr(r.name),
     phone: nstr(r.phone),
+    defaultPincode: nstr(r.defaultPincode),
     role: r.role === "ADMIN" ? "ADMIN" : "CUSTOMER",
     createdAt: dateReq(r.$createdAt),
     updatedAt: dateReq(r.$updatedAt),
@@ -122,6 +124,10 @@ export type Collection = {
   imageUrl: string | null;
   sortOrder: number;
   isActive: boolean;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  seoNoindex: boolean;
+  ogImage: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -136,6 +142,10 @@ export function mapCollection(r: TableRow): Collection {
     imageUrl: nstr(r.imageUrl),
     sortOrder: num(r.sortOrder),
     isActive: bool(r.isActive, true),
+    seoTitle: nstr(r.seoTitle),
+    seoDescription: nstr(r.seoDescription),
+    seoNoindex: bool(r.seoNoindex),
+    ogImage: nstr(r.ogImage),
     createdAt: dateReq(r.$createdAt),
     updatedAt: dateReq(r.$updatedAt),
   };
@@ -162,6 +172,8 @@ export type Product = {
   isNew: boolean;
   seoTitle: string | null;
   seoDescription: string | null;
+  seoNoindex: boolean;
+  ogImage: string | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -189,6 +201,8 @@ export function mapProduct(r: TableRow): Product {
     isNew: bool(r.isNew),
     seoTitle: nstr(r.seoTitle),
     seoDescription: nstr(r.seoDescription),
+    seoNoindex: bool(r.seoNoindex),
+    ogImage: nstr(r.ogImage),
     archivedAt: date(r.archivedAt),
     createdAt: dateReq(r.$createdAt),
     updatedAt: dateReq(r.$updatedAt),
@@ -302,8 +316,12 @@ export type Order = {
   shippingPaise: number;
   discountPaise: number;
   totalPaise: number;
+  advancePaise: number | null;
+  balanceDuePaise: number | null;
+  reservationExpiresAt: Date | null;
+  stockReleasedAt: Date | null;
   paymentMethod: "UPI" | "COD";
-  paymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  paymentStatus: "PENDING" | "PAID" | "PARTIALLY_PAID" | "FAILED" | "REFUNDED";
   status:
     | "PENDING_PAYMENT"
     | "CONFIRMED"
@@ -335,8 +353,12 @@ export function mapOrder(r: TableRow): Order {
     shippingPaise: num(r.shippingPaise),
     discountPaise: num(r.discountPaise),
     totalPaise: num(r.totalPaise),
+    advancePaise: nnum(r.advancePaise),
+    balanceDuePaise: nnum(r.balanceDuePaise),
+    reservationExpiresAt: date(r.reservationExpiresAt),
+    stockReleasedAt: date(r.stockReleasedAt),
     paymentMethod: r.paymentMethod === "COD" ? "COD" : "UPI",
-    paymentStatus: (["PENDING", "PAID", "FAILED", "REFUNDED"].includes(r.paymentStatus as string)
+    paymentStatus: (["PENDING", "PAID", "PARTIALLY_PAID", "FAILED", "REFUNDED"].includes(r.paymentStatus as string)
       ? r.paymentStatus
       : "PENDING") as Order["paymentStatus"],
     status: ([
@@ -542,6 +564,8 @@ export type BlogPost = {
   published: boolean;
   seoTitle: string | null;
   seoDescription: string | null;
+  seoNoindex: boolean;
+  ogImage: string | null;
   publishedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -558,6 +582,8 @@ export function mapBlogPost(r: TableRow): BlogPost {
     published: bool(r.published),
     seoTitle: nstr(r.seoTitle),
     seoDescription: nstr(r.seoDescription),
+    seoNoindex: bool(r.seoNoindex),
+    ogImage: nstr(r.ogImage),
     publishedAt: date(r.publishedAt),
     createdAt: dateReq(r.$createdAt),
     updatedAt: dateReq(r.$updatedAt),
@@ -571,6 +597,8 @@ export type SitePage = {
   body: string;
   seoTitle: string | null;
   seoDescription: string | null;
+  seoNoindex: boolean;
+  ogImage: string | null;
   published: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -584,6 +612,8 @@ export function mapSitePage(r: TableRow): SitePage {
     body: str(r.body),
     seoTitle: nstr(r.seoTitle),
     seoDescription: nstr(r.seoDescription),
+    seoNoindex: bool(r.seoNoindex),
+    ogImage: nstr(r.ogImage),
     published: bool(r.published, true),
     createdAt: dateReq(r.$createdAt),
     updatedAt: dateReq(r.$updatedAt),
@@ -594,6 +624,26 @@ export type SiteSettingRow = { key: string; value: unknown; updatedAt: Date };
 
 export function mapSiteSetting(r: TableRow): SiteSettingRow {
   return { key: r.$id, value: json<unknown>(r.value), updatedAt: dateReq(r.$updatedAt) };
+}
+
+// ===== Slug redirects =====
+
+export type SlugRedirect = {
+  id: string;
+  fromSlug: string;
+  entityType: "PRODUCT" | "COLLECTION" | "PAGE" | "POST";
+  toSlug: string;
+  createdAt: Date;
+};
+
+export function mapSlugRedirect(r: TableRow): SlugRedirect {
+  return {
+    id: r.$id,
+    fromSlug: str(r.fromSlug),
+    entityType: str(r.entityType) as SlugRedirect["entityType"],
+    toSlug: str(r.toSlug),
+    createdAt: dateReq(r.$createdAt),
+  };
 }
 
 // ===== Audit & rate limiting =====

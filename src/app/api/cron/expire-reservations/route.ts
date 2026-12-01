@@ -6,8 +6,16 @@ import { releaseExpiredReservations } from "@/lib/orders-reservations";
  * GET /api/cron/expire-reservations — scheduled sweep (vercel.json crons)
  * that releases stock held by unpaid orders whose 15-minute window passed.
  *
- * This is the belt-and-braces companion to the lazy expiry checks in the
- * admin/customer read paths (Vercel serverless has no long-running timer).
+ * PRIMARY mechanism is the LAZY expiry sweep in every read path (admin
+ * dashboard, orders list, abandoned view, order page, retry endpoint) —
+ * real-time and free. This cron is the belt-and-braces cleanup for orders
+ * nobody ever looks at again.
+ *
+ * Schedule note: the Vercel HOBBY plan only permits cron jobs once per day
+ * (a more frequent schedule fails the whole deployment), so vercel.json uses
+ * a daily 19:30 UTC (01:00 IST) run. On the Pro plan the schedule can be
+ * tightened to every 10 minutes for a snappier safety net — the endpoint is
+ * idempotent and safe to run at any frequency.
  *
  * Auth: Vercel sends `Authorization: Bearer $CRON_SECRET` when the env var
  * is set. When it is NOT set, the endpoint refuses to run in production (an
